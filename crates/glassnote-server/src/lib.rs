@@ -8,10 +8,10 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
-use futures_util::TryStreamExt;
+use futures_util::{StreamExt, TryStreamExt};
 use glassnote_core::{
-    sanitize_range_header, validate_upstream_url, GlassnoteEngine, GlassnoteError, SourceFilter,
-    Track, TrackSource, UserPreferences, HEAD_BYTES,
+    sanitize_range_header, validate_upstream_url, FsAudioInfo, GlassnoteEngine, GlassnoteError,
+    SourceFilter, Track, TrackSource, UserPreferences, HEAD_BYTES,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -368,7 +368,7 @@ async fn nf_media(State(state): State<AppState>, Query(p): Query<UrlParam>, head
         Ok(u) => u,
         Err(e) => return map_core_error(e),
     };
-    let mut req = state.engine.http.get(safe);
+    let mut req = state.engine.stream_http.get(safe);
     if let Some(range) = sanitize_range_header(headers.get(header::RANGE).and_then(|v| v.to_str().ok())) {
         req = req.header(header::RANGE, range);
     }
@@ -492,6 +492,86 @@ async fn nf_fs_kept_clear(State(state): State<AppState>, Query(p): Query<FsKeptP
     StatusCode::NO_CONTENT
 }
 
+const UPSTREAM_CHUNK_BYTES: u64 = 2 * 1024 * 1024;
+
+/// Parses a single HTTP `bytes=START-[END]` header into `(start, end_inclusive)`.
+fn parse_single_range(raw: Option<&str>) -> Option<(u64, Option<u64>)> {
+    let val = sanitize_range_header(raw)?;
+    let spec = val.strip_prefix("bytes=")?.trim();
+    if spec.contains(',') {
+        return None;
+    }
+    let (start_s, end_s) = spec.split_once('-')?;
+    if start_s.is_empty() {
+        return None;
+    }
+    let start = start_s.trim().parse::<u64>().ok()?;
+    let end = if end_s.trim().is_empty() {
+        None
+    } else {
+        let e = end_s.trim().parse::<u64>().ok()?;
+        if e < start {
+            return None;
+        }
+        Some(e)
+    };
+    Some((start, end))
+}
+
+/// Caps open-ended `bytes=START-` requests to 2 MB bursts when `content_length` is known
+/// so `googlevideo.com` serves full speed without long-lived stream throttling/resets.
+fn chunked_upstream_range(raw: Option<&str>, content_length: Option<u64>) -> Option<String> {
+    let sanitized = sanitize_range_header(raw)?;
+    let Some((start, None)) = parse_single_range(Some(&sanitized)) else {
+        return Some(sanitized);
+    };
+    if let Some(total) = content_length {
+        if start < total && total - start > UPSTREAM_CHUNK_BYTES {
+            let end = (start + UPSTREAM_CHUNK_BYTES - 1).min(total - 1);
+            return Some(format!("bytes={}-{}", start, end));
+        }
+    }
+    Some(sanitized)
+}
+
+/// Tees the first `HEAD_BYTES` from a live `bytes=0-...` upstream response so we cache
+/// the instant-start head with zero duplicate competing HTTP request during playback.
+fn tee_head_stream(
+    upstream: reqwest::Response,
+    compat: glassnote_core::NetherflowCompat,
+    vid: String,
+    info: FsAudioInfo,
+    total: u64,
+    era: Option<String>,
+) -> Body {
+    let inner = upstream.bytes_stream();
+    let state = (inner, Vec::<u8>::with_capacity(HEAD_BYTES.min(65_536)), false, compat, vid, info, total, era);
+    let stream = futures_util::stream::unfold(state, |(mut s, mut buf, mut saved, compat, vid, info, total, era)| async move {
+        let next = s.next().await?;
+        if let Ok(ref chunk) = next {
+            if !saved && buf.len() < HEAD_BYTES {
+                let need = HEAD_BYTES - buf.len();
+                let take = need.min(chunk.len());
+                buf.extend_from_slice(&chunk[..take]);
+                if buf.len() >= HEAD_BYTES && total >= HEAD_BYTES as u64 {
+                    saved = true;
+                    let captured = std::mem::take(&mut buf);
+                    let c = compat.clone();
+                    let v = vid.clone();
+                    let i = info.clone();
+                    let e = era.clone();
+                    tokio::spawn(async move {
+                        c.save_head(&v, &captured, &i, total, e.as_deref()).await;
+                    });
+                }
+            }
+        }
+        let item = next.map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e));
+        Some((item, (s, buf, saved, compat, vid, info, total, era)))
+    });
+    Body::from_stream(stream)
+}
+
 async fn nf_fs_media(
     State(state): State<AppState>,
     Query(p): Query<FsMediaParam>,
@@ -505,27 +585,36 @@ async fn nf_fs_media(
         _ => "best",
     };
     let best = !is_video && q == "best";
-    let range_str = headers.get(header::RANGE).and_then(|v| v.to_str().ok()).map(str::to_string);
-    let is_start_req = range_str.as_deref().map(|r| r.starts_with("bytes=0-")).unwrap_or(false);
+    let range_str = headers
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let parsed_range = parse_single_range(range_str.as_deref());
+    let is_start_req = matches!(parsed_range, Some((0, _)));
 
-    // Serve first 256 KB instantly from disk cache if available
+    // Serve first 256 KB (or exact requested sub-slice) instantly from disk cache if available
     if best && is_start_req {
         if let (Some(meta), Some(buf)) = (
             state.engine.compat.read_head_meta(&id),
             state.engine.compat.read_head_bytes(&id).await,
         ) {
-            if !buf.is_empty() {
+            if !buf.is_empty() && meta.total > 0 {
+                let end_inclusive = parsed_range
+                    .and_then(|(_, e)| e)
+                    .map(|e| (e as usize).min(buf.len() - 1))
+                    .unwrap_or(buf.len() - 1);
+                let slice = buf[..=end_inclusive].to_vec();
                 let mut h = HeaderMap::new();
                 if let Ok(v) = HeaderValue::from_str(&meta.mime) {
                     h.insert(header::CONTENT_TYPE, v);
                 }
                 h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
                 h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-                h.insert(header::CONTENT_LENGTH, HeaderValue::from(buf.len() as u64));
-                if let Ok(cr) = HeaderValue::from_str(&format!("bytes 0-{}/{}", buf.len() - 1, meta.total)) {
+                h.insert(header::CONTENT_LENGTH, HeaderValue::from(slice.len() as u64));
+                if let Ok(cr) = HeaderValue::from_str(&format!("bytes 0-{}/{}", end_inclusive, meta.total)) {
                     h.insert(header::CONTENT_RANGE, cr);
                 }
-                return (StatusCode::PARTIAL_CONTENT, h, Body::from(buf)).into_response();
+                return (StatusCode::PARTIAL_CONTENT, h, Body::from(slice)).into_response();
             }
         }
     }
@@ -538,46 +627,65 @@ async fn nf_fs_media(
         .map(|s| s.trim().to_string())
         .collect();
 
-    // Try up to 3 times with cache invalidation on expired/403 URLs
+    // Try up to 3 times, rotating across VISIONOS -> ANDROID_VR -> IOS on 403/410/errors
     let mut last_err = "no stream".to_string();
-    let mut picked_audio_info = None;
+    let mut tried_clients: Vec<String> = Vec::new();
     for attempt in 0..3 {
-        let (target_url, mime_raw) = if is_video {
-            match state
-                .engine
-                .compat
-                .resolve_fs_video(&id, p.h.unwrap_or(1080), p.fps.unwrap_or(60), &codecs)
-                .await
-            {
-                Ok(v) => (v.url, v.mime),
-                Err(e) => {
-                    last_err = e.to_string();
-                    state.engine.compat.forget_player_sync(&id).await;
-                    continue;
+        let exclude_refs: Vec<&str> = tried_clients.iter().map(String::as_str).collect();
+        let (target_url, mime_raw, client_name, client_ua, content_length, picked_audio_info) =
+            if is_video {
+                match state
+                    .engine
+                    .compat
+                    .resolve_fs_video_excluding(&id, p.h.unwrap_or(1080), p.fps.unwrap_or(60), &codecs, &exclude_refs)
+                    .await
+                {
+                    Ok(v) => (v.url, v.mime, v.client_name, v.ua, v.content_length, None),
+                    Err(e) => {
+                        last_err = e.to_string();
+                        if !exclude_refs.is_empty() {
+                            tried_clients.clear();
+                        }
+                        state.engine.compat.forget_player_sync(&id).await;
+                        continue;
+                    }
                 }
-            }
-        } else {
-            match state.engine.compat.resolve_fs_audio(&id, q).await {
-                Ok(a) => {
-                    let u = a.url.clone();
-                    let m = a.mime.clone();
-                    picked_audio_info = Some(a);
-                    (u, m)
+            } else {
+                match state
+                    .engine
+                    .compat
+                    .resolve_fs_audio_excluding(&id, q, &exclude_refs)
+                    .await
+                {
+                    Ok(a) => {
+                        let u = a.url.clone();
+                        let m = a.mime.clone();
+                        let cn = a.client_name.clone();
+                        let ua = a.ua.clone();
+                        let cl = a.content_length;
+                        (u, m, cn, ua, cl, Some(a))
+                    }
+                    Err(e) => {
+                        last_err = e.to_string();
+                        if !exclude_refs.is_empty() {
+                            tried_clients.clear();
+                        }
+                        state.engine.compat.forget_player_sync(&id).await;
+                        continue;
+                    }
                 }
-                Err(e) => {
-                    last_err = e.to_string();
-                    state.engine.compat.forget_player_sync(&id).await;
-                    continue;
-                }
-            }
-        };
+            };
 
         let Ok(safe_url) = validate_upstream_url(&target_url) else {
             last_err = "blocked stream url".to_string();
             break;
         };
-        let mut req = state.engine.http.get(safe_url).timeout(std::time::Duration::from_secs(20));
-        if let Some(rng) = sanitize_range_header(range_str.as_deref()) {
+        // CRITICAL: use stream_http (NO total timeout — only connect 12s + read 30s + keepalive)
+        let mut req = state.engine.stream_http.get(safe_url);
+        if !client_ua.is_empty() {
+            req = req.header(header::USER_AGENT, &client_ua);
+        }
+        if let Some(rng) = chunked_upstream_range(range_str.as_deref(), content_length) {
             req = req.header(header::RANGE, rng);
         }
         match req.send().await {
@@ -591,6 +699,7 @@ async fn nf_fs_media(
                     .and_then(|v| v.to_str().ok())
                     .and_then(|s| s.split('/').nth(1))
                     .and_then(|s| s.parse::<u64>().ok())
+                    .or(content_length)
                     .or_else(|| {
                         upstream
                             .headers()
@@ -600,24 +709,12 @@ async fn nf_fs_media(
                     })
                     .unwrap_or(0);
 
-                if best && total > 0 {
-                    if let Some(had) = state.engine.compat.read_head_meta(&id) {
-                        if had.total != total {
-                            state.engine.compat.drop_head(&id);
-                        }
-                    } else if range_str.is_none() || is_start_req {
-                        if let Some(info) = picked_audio_info.clone() {
-                            let compat = state.engine.compat.clone();
-                            let http = state.engine.http.clone();
-                            let vid = id.clone();
-                            let era = p.g.clone();
-                            tokio::spawn(async move {
-                                if let Ok(safe) = validate_upstream_url(&info.url) {
-                                    if let Ok(r) = compat_head_fetch(&http, safe).await {
-                                        compat.save_head(&vid, &r, &info, total, era.as_deref()).await;
-                                    }
-                                }
-                            });
+                let had_meta = if best { state.engine.compat.read_head_meta(&id) } else { None };
+                if let Some(ref had) = had_meta {
+                    if total > 0 && had.total != total {
+                        state.engine.compat.drop_head(&id);
+                        if !is_start_req {
+                            return api_error(StatusCode::BAD_GATEWAY, "the kept start was another file");
                         }
                     }
                 }
@@ -640,37 +737,51 @@ async fn nf_fs_media(
                 } else {
                     StatusCode::OK
                 };
-                let body = Body::from_stream(upstream.bytes_stream().map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e)));
+
+                let should_capture_head = best
+                    && had_meta.is_none()
+                    && total >= HEAD_BYTES as u64
+                    && p.g.as_deref() != Some("off")
+                    && (range_str.is_none() || is_start_req);
+
+                let body = if should_capture_head {
+                    if let Some(info) = picked_audio_info {
+                        tee_head_stream(upstream, state.engine.compat.clone(), id, info, total, p.g)
+                    } else {
+                        Body::from_stream(upstream.bytes_stream().map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e)))
+                    }
+                } else {
+                    Body::from_stream(upstream.bytes_stream().map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e)))
+                };
                 return (st, h, body).into_response();
             }
             Ok(upstream) => {
-                last_err = format!("stream answered {}", upstream.status());
+                let code = upstream.status();
+                last_err = format!("stream answered {}", code);
+                tracing::warn!(video_id = %id, client = %client_name, status = %code, attempt, "fs/media upstream error");
+                if code == StatusCode::FORBIDDEN || code == StatusCode::GONE {
+                    state.engine.compat.demote_client(&client_name).await;
+                }
+                if !client_name.is_empty() && !tried_clients.iter().any(|c| c == &client_name) {
+                    tried_clients.push(client_name);
+                }
                 state.engine.compat.forget_player_sync(&id).await;
             }
             Err(e) => {
                 last_err = e.to_string();
+                tracing::warn!(video_id = %id, client = %client_name, error = %e, attempt, "fs/media upstream request failed");
+                if !client_name.is_empty() && !tried_clients.iter().any(|c| c == &client_name) {
+                    tried_clients.push(client_name);
+                }
                 state.engine.compat.forget_player_sync(&id).await;
             }
         }
         if attempt < 2 {
-            tokio::time::sleep(std::time::Duration::from_millis(if attempt == 0 { 300 } else { 1000 })).await;
+            tokio::time::sleep(std::time::Duration::from_millis(if attempt == 0 { 250 } else { 700 })).await;
         }
     }
+    tracing::warn!(video_id = %id, error = %last_err, "fs/media exhausted all retries");
     api_error(StatusCode::BAD_GATEWAY, last_err)
-}
-
-async fn compat_head_fetch(http: &reqwest::Client, safe: reqwest::Url) -> Result<Vec<u8>, GlassnoteError> {
-    let resp = http
-        .get(safe)
-        .header(header::RANGE, format!("bytes=0-{}", HEAD_BYTES - 1))
-        .timeout(std::time::Duration::from_secs(12))
-        .send()
-        .await?;
-    if resp.status().as_u16() == 206 {
-        Ok(resp.bytes().await?.to_vec())
-    } else {
-        Err(GlassnoteError::Upstream { source_name: "youtube", message: "no 206".into() })
-    }
 }
 
 // ---------- Glassnote legacy / diagnostics endpoints ----------
@@ -759,7 +870,7 @@ async fn stream_audio(
         Ok(u) => u,
         Err(e) => return map_core_error(e),
     };
-    let mut req = state.engine.http.get(safe_url);
+    let mut req = state.engine.stream_http.get(safe_url);
     if let Some(range) = sanitize_range_header(headers.get(header::RANGE).and_then(|v| v.to_str().ok())) {
         req = req.header(header::RANGE, range);
     }
@@ -859,5 +970,42 @@ async fn record_listen(State(state): State<AppState>, Json(req): Json<ListenSeco
     match state.engine.library.record_listening_seconds(req.seconds).await {
         Ok(library) => Json(library).into_response(),
         Err(e) => map_core_error(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_single_byte_ranges() {
+        assert_eq!(parse_single_range(Some("bytes=0-1023")), Some((0, Some(1023))));
+        assert_eq!(parse_single_range(Some("bytes=0-")), Some((0, None)));
+        assert_eq!(parse_single_range(Some("bytes=262144-")), Some((262144, None)));
+        assert_eq!(parse_single_range(Some("bytes=0-10, 20-30")), None);
+        assert_eq!(parse_single_range(Some("bytes=50-10")), None);
+        assert_eq!(parse_single_range(Some("bytes=-500")), None);
+        assert_eq!(parse_single_range(None), None);
+    }
+
+    #[test]
+    fn chunks_open_ended_ranges_to_two_mb() {
+        assert_eq!(
+            chunked_upstream_range(Some("bytes=0-"), Some(5_000_000)),
+            Some(format!("bytes=0-{}", UPSTREAM_CHUNK_BYTES - 1))
+        );
+        assert_eq!(
+            chunked_upstream_range(Some("bytes=4500000-"), Some(5_000_000)),
+            Some("bytes=4500000-".to_string())
+        );
+        assert_eq!(
+            chunked_upstream_range(Some("bytes=0-1023"), Some(5_000_000)),
+            Some("bytes=0-1023".to_string())
+        );
+        assert_eq!(
+            chunked_upstream_range(Some("bytes=0-"), None),
+            Some("bytes=0-".to_string())
+        );
+        assert_eq!(chunked_upstream_range(None, Some(5_000_000)), None);
     }
 }

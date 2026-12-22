@@ -24,6 +24,7 @@ use std::time::Duration;
 #[derive(Clone)]
 pub struct GlassnoteEngine {
     pub http: Client,
+    pub stream_http: Client,
     pub audius: AudiusClient,
     pub itunes: ItunesClient,
     pub youtube: YouTubeClient,
@@ -35,9 +36,21 @@ pub struct GlassnoteEngine {
 impl GlassnoteEngine {
     pub async fn new(library_path: Option<PathBuf>) -> Result<Self, GlassnoteError> {
         let http = Client::builder()
-            .user_agent("Glassnote/3.0.0 (https://github.com/bombzyy/glassnote)")
+            .user_agent("Glassnote/3.0.2 (https://github.com/bombzyy/glassnote)")
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(25))
+            .redirect(reqwest::redirect::Policy::limited(6))
+            .build()?;
+
+        // Dedicated streaming client: NO total `.timeout(...)` because reqwest kills the
+        // entire response body when a total timeout elapses, cutting songs off mid-play.
+        // Instead use connect_timeout + per-read idle timeout + TCP keepalive.
+        let stream_http = Client::builder()
+            .user_agent("Glassnote/3.0.2 (https://github.com/bombzyy/glassnote)")
+            .connect_timeout(Duration::from_secs(12))
+            .read_timeout(Duration::from_secs(30))
+            .tcp_keepalive(Duration::from_secs(30))
+            .pool_idle_timeout(Duration::from_secs(90))
             .redirect(reqwest::redirect::Policy::limited(6))
             .build()?;
 
@@ -52,6 +65,7 @@ impl GlassnoteEngine {
             lyrics: LyricsClient::new(http.clone()),
             compat: NetherflowCompat::new(http.clone(), heads_dir),
             http,
+            stream_http,
             library,
         })
     }

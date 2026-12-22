@@ -90,7 +90,7 @@
     portMoved: false,
     release: false,   // Disables external install-count telemetry
     country: (navigator.language || "en-IN").split("-")[1]?.toUpperCase() || "IN",
-    version: "3.0.1",
+    version: "3.0.2",
     win: (action) => {
       if (!hasTauri()) return;
       const appWin = getWin();
@@ -151,12 +151,12 @@
     updateCheck: async () => {
       try {
         const r = await fetch("https://api.github.com/repos/bombzyy/glassnote/releases/latest");
-        if (!r.ok) return { version: "3.0.1", can: false, error: "Could not check releases" };
+        if (!r.ok) return { version: "3.0.2", can: false, error: "Could not check releases" };
         const j = await r.json();
         const tag = String(j.tag_name || "").replace(/^v/, "");
-        return { version: "3.0.1", can: false, next: tag && tag !== "3.0.1" ? tag : "" };
+        return { version: "3.0.2", can: false, next: tag && tag !== "3.0.2" ? tag : "" };
       } catch {
-        return { version: "3.0.1", can: false, error: "Offline" };
+        return { version: "3.0.2", can: false, error: "Offline" };
       }
     },
     updateGet: async () => ({}),

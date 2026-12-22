@@ -27,6 +27,7 @@ use tokio::sync::RwLock;
 const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 const VISIONOS_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 const ANDROID_VR_UA: &str = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
+const IOS_UA: &str = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
 const ANDROID_MUSIC_UA: &str = "com.google.android.apps.youtube.music/7.21.50 (Linux; U; Android 11) gzip";
 const WEB_VERSION: &str = "2.20261001.00.00";
 const MUSIC_API: &str = "https://music.youtube.com/youtubei/v1/";
@@ -34,6 +35,7 @@ const YT_API: &str = "https://www.youtube.com/youtubei/v1/";
 const KRC_KEY: [u8; 16] = [64, 71, 97, 119, 94, 50, 116, 71, 81, 54, 49, 45, 206, 210, 110, 105];
 pub const HEAD_BYTES: usize = 262_144;
 const MAX_KEPT_HEADS: usize = 100;
+const CLIENT_DEMOTE_MS: u64 = 15 * 60_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FsAudioInfo {
@@ -45,6 +47,12 @@ pub struct FsAudioInfo {
     pub loudness_db: Option<f64>,
     pub duration: u64,
     pub via: String,
+    #[serde(skip)]
+    pub ua: String,
+    #[serde(skip)]
+    pub client_name: String,
+    #[serde(skip)]
+    pub content_length: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,6 +63,12 @@ pub struct FsVideoInfo {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
+    #[serde(skip)]
+    pub ua: String,
+    #[serde(skip)]
+    pub client_name: String,
+    #[serde(skip)]
+    pub content_length: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -73,6 +87,8 @@ struct CachedPlayer {
     formats: Vec<Value>,
     duration: u64,
     expires_ms: u64,
+    client_name: String,
+    ua: String,
 }
 
 #[derive(Clone)]
@@ -80,6 +96,7 @@ pub struct NetherflowCompat {
     http: Client,
     visitor_data: Arc<RwLock<Option<String>>>,
     player_cache: Arc<RwLock<HashMap<String, CachedPlayer>>>,
+    demoted_clients: Arc<RwLock<HashMap<String, u64>>>,
     heads_dir: PathBuf,
     kept_era: Arc<RwLock<Option<String>>>,
 }
@@ -90,8 +107,18 @@ impl NetherflowCompat {
             http,
             visitor_data: Arc::new(RwLock::new(None)),
             player_cache: Arc::new(RwLock::new(HashMap::new())),
+            demoted_clients: Arc::new(RwLock::new(HashMap::new())),
             heads_dir,
             kept_era: Arc::new(RwLock::new(None)),
+        }
+    }
+
+    pub async fn demote_client(&self, client_name: &str) {
+        if !client_name.is_empty() {
+            self.demoted_clients
+                .write()
+                .await
+                .insert(client_name.to_string(), Self::now_ms() + CLIENT_DEMOTE_MS);
         }
     }
 
@@ -251,17 +278,24 @@ impl NetherflowCompat {
     }
 
     async fn fetch_player(&self, id: &str) -> Result<CachedPlayer, GlassnoteError> {
+        self.fetch_player_excluding(id, &[]).await
+    }
+
+    async fn fetch_player_excluding(&self, id: &str, exclude: &[&str]) -> Result<CachedPlayer, GlassnoteError> {
         if !Self::valid_vid(id) {
             return Err(GlassnoteError::BadRequest(format!("invalid video id: {}", id)));
         }
         if let Some(hit) = self.player_cache.read().await.get(id).cloned() {
-            if hit.expires_ms > Self::now_ms() + 5 * 60_000 {
+            if hit.expires_ms > Self::now_ms() + 5 * 60_000
+                && !exclude.iter().any(|c| *c == hit.client_name)
+            {
                 return Ok(hit);
             }
         }
 
-        let clients = [
+        let mut clients = vec![
             (
+                "VISIONOS",
                 "101",
                 VISIONOS_UA,
                 json!({
@@ -277,6 +311,7 @@ impl NetherflowCompat {
                 }),
             ),
             (
+                "ANDROID_VR",
                 "28",
                 ANDROID_VR_UA,
                 json!({
@@ -292,10 +327,36 @@ impl NetherflowCompat {
                     "gl": "US"
                 }),
             ),
+            (
+                "IOS",
+                "5",
+                IOS_UA,
+                json!({
+                    "clientName": "IOS",
+                    "clientVersion": "20.10.4",
+                    "deviceMake": "Apple",
+                    "deviceModel": "iPhone16,2",
+                    "osName": "iPhone",
+                    "osVersion": "18.3.2.22D82",
+                    "userAgent": IOS_UA,
+                    "hl": "en",
+                    "gl": "US"
+                }),
+            ),
         ];
 
+        // Put healthy (non-demoted) clients first so dead clients never slow every song
+        let now = Self::now_ms();
+        let demoted = self.demoted_clients.read().await.clone();
+        clients.sort_by_key(|(name, _, _, _)| {
+            if demoted.get(*name).copied().unwrap_or(0) > now { 1 } else { 0 }
+        });
+
         let mut last_err = "no public stream".to_string();
-        for (client_num, ua, mut client_obj) in clients {
+        for (client_name, client_num, ua, mut client_obj) in clients {
+            if exclude.iter().any(|c| *c == client_name) {
+                continue;
+            }
             let mut visitor = self.get_visitor_id(false).await.unwrap_or_default();
             for attempt in 0..2 {
                 if !visitor.is_empty() {
@@ -317,16 +378,16 @@ impl NetherflowCompat {
                         "X-YouTube-Client-Version",
                         client_obj["clientVersion"].as_str().unwrap_or(""),
                     )
-                    .timeout(std::time::Duration::from_secs(6));
+                    .timeout(std::time::Duration::from_secs(8));
                 if !visitor.is_empty() {
                     req = req.header("X-Goog-Visitor-Id", &visitor);
                 }
                 let Ok(resp) = req.json(&body).send().await else {
-                    last_err = "network timeout".to_string();
+                    last_err = format!("{} timeout", client_name);
                     break;
                 };
                 let Ok(val) = resp.json::<Value>().await else {
-                    last_err = "invalid JSON".to_string();
+                    last_err = format!("{} invalid JSON", client_name);
                     break;
                 };
                 let status = val
@@ -374,6 +435,8 @@ impl NetherflowCompat {
                     formats,
                     duration: dur,
                     expires_ms: Self::now_ms() + exp_secs * 1000,
+                    client_name: client_name.to_string(),
+                    ua: ua.to_string(),
                 };
                 let mut cache = self.player_cache.write().await;
                 if cache.len() >= 100 {
@@ -392,7 +455,16 @@ impl NetherflowCompat {
     }
 
     pub async fn resolve_fs_audio(&self, id: &str, quality: &str) -> Result<FsAudioInfo, GlassnoteError> {
-        let p = self.fetch_player(id).await?;
+        self.resolve_fs_audio_excluding(id, quality, &[]).await
+    }
+
+    pub async fn resolve_fs_audio_excluding(
+        &self,
+        id: &str,
+        quality: &str,
+        exclude: &[&str],
+    ) -> Result<FsAudioInfo, GlassnoteError> {
+        let p = self.fetch_player_excluding(id, exclude).await?;
         let order: &[i64] = match quality {
             "normal" => &[250, 249, 251, 140, 139],
             "low" => &[249, 250, 139, 251, 140],
@@ -415,6 +487,11 @@ impl NetherflowCompat {
             })
             .ok_or_else(|| GlassnoteError::NotFound(format!("audio stream for {}", id)))?;
 
+        let content_length = picked
+            .get("contentLength")
+            .and_then(|v| v.as_str().and_then(|s| s.parse::<u64>().ok()).or_else(|| v.as_u64()))
+            .filter(|&n| n > 0);
+
         Ok(FsAudioInfo {
             url: picked["url"].as_str().unwrap_or("").to_string(),
             itag: picked["itag"].as_i64().unwrap_or(251),
@@ -427,11 +504,25 @@ impl NetherflowCompat {
             loudness_db: picked.get("loudnessDb").and_then(Value::as_f64),
             duration: p.duration,
             via: "Glassnote-Rust".to_string(),
+            ua: p.ua,
+            client_name: p.client_name,
+            content_length,
         })
     }
 
     pub async fn resolve_fs_video(&self, id: &str, max_h: u32, max_fps: u32, codecs: &[String]) -> Result<FsVideoInfo, GlassnoteError> {
-        let p = self.fetch_player(id).await?;
+        self.resolve_fs_video_excluding(id, max_h, max_fps, codecs, &[]).await
+    }
+
+    pub async fn resolve_fs_video_excluding(
+        &self,
+        id: &str,
+        max_h: u32,
+        max_fps: u32,
+        codecs: &[String],
+        exclude: &[&str],
+    ) -> Result<FsVideoInfo, GlassnoteError> {
+        let p = self.fetch_player_excluding(id, exclude).await?;
         let codec_rank = |f: &Value| -> Option<usize> {
             let mime = f.get("mimeType").and_then(Value::as_str)?;
             if !mime.starts_with("video/") {
@@ -459,6 +550,10 @@ impl NetherflowCompat {
             .into_iter()
             .next()
             .ok_or_else(|| GlassnoteError::NotFound(format!("video stream for {}", id)))?;
+        let content_length = f
+            .get("contentLength")
+            .and_then(|v| v.as_str().and_then(|s| s.parse::<u64>().ok()).or_else(|| v.as_u64()))
+            .filter(|&n| n > 0);
         Ok(FsVideoInfo {
             url: f["url"].as_str().unwrap_or("").to_string(),
             itag: f["itag"].as_i64().unwrap_or(0),
@@ -466,6 +561,9 @@ impl NetherflowCompat {
             width: f.get("width").and_then(Value::as_u64).unwrap_or(0) as u32,
             height: h,
             fps,
+            ua: p.ua,
+            client_name: p.client_name,
+            content_length,
         })
     }
 
@@ -494,14 +592,15 @@ impl NetherflowCompat {
                 }
                 if let Ok(info) = me.resolve_fs_audio(&id, "best").await {
                     if let Ok(safe) = validate_upstream_url(&info.url) {
-                        if let Ok(resp) = me
+                        let mut req = me
                             .http
                             .get(safe)
                             .header(reqwest::header::RANGE, format!("bytes=0-{}", HEAD_BYTES - 1))
-                            .timeout(std::time::Duration::from_secs(12))
-                            .send()
-                            .await
-                        {
+                            .timeout(std::time::Duration::from_secs(12));
+                        if !info.ua.is_empty() {
+                            req = req.header(reqwest::header::USER_AGENT, &info.ua);
+                        }
+                        if let Ok(resp) = req.send().await {
                             if resp.status().as_u16() == 206 {
                                 let total = resp
                                     .headers()
