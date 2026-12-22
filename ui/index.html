@@ -118,11 +118,10 @@ body.home .singbar { display: none; } /* (its voice slider is for the lyrics: no
 .top { display: flex; align-items: center; justify-content: space-between; gap: 10px 24px; flex-wrap: wrap; }
 /* In the desktop app the header is the title bar: drag the window by it, and leave room for the
    minimize/maximize/close buttons (env() is only set there, so in a browser this adds nothing). */
-.top, .s-top { -webkit-app-region: drag; }
-.top button, .s-top button { -webkit-app-region: no-drag; }
+/* Window dragging is handled cleanly via Tauri data-tauri-drag-region (avoids WebView2 click hit-test lag) */
 .app .top, .app .s-top { padding-right: 150px; }
 /* window buttons (desktop app only), drawn to match the page instead of the stock Windows ones */
-.winctl { display: none; position: fixed; top: 0; right: 0; z-index: 60; -webkit-app-region: no-drag; }
+.winctl { display: none; position: fixed; top: 0; right: 0; z-index: 60; }
 .app .winctl { display: flex; }
 .winctl button { width: 46px; height: 36px; display: grid; place-items: center; color: color-mix(in srgb, var(--ink) 65%, transparent);
   transition: background-color .2s, color .2s; }
@@ -145,9 +144,9 @@ body.home .singbar { display: none; } /* (its voice slider is for the lyrics: no
 .mood b { font-weight: 500; color: var(--a); }
 /* a little see-through, so the background shows behind it */
 .moods { position: fixed; inset: 64px auto auto 50%; translate: -50% 0; margin: 0; width: min(480px, calc(100vw - 32px)); padding: 10px;
-  background: color-mix(in srgb, var(--bg) 72%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: var(--ink); border: 1px solid var(--hair); border-radius: 18px;
-  box-shadow: 0 30px 80px rgba(0,0,0,.6); }
-.moods:popover-open { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 2px; animation: show .25s both; }
+  background: color-mix(in srgb, var(--bg) 82%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); color: var(--ink); border: 1px solid var(--hair); border-radius: 18px;
+  box-shadow: 0 24px 64px rgba(0,0,0,.6); contain: layout style; }
+.moods:popover-open { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 2px; animation: show .22s both; will-change: transform, opacity; }
 .mchip { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 10px; text-align: left;
   font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; transition: background-color .2s; }
 .mchip:hover, .mchip:focus-visible { background: var(--hair); outline: none; }
@@ -2876,7 +2875,7 @@ body.skin-glass.sing:not(.home) .ab-bar { bottom: calc(100% + 12px + 48px + 8px)
         <button id="cta" class="cta">Search any song <span>⟶</span></button>
         <button id="homeNow" class="home-now" aria-label="Back to the song playing"><i></i><span><small class="lbl">Now playing</small><b></b></span><em>⟶</em></button>
         <p id="hint" class="hint lbl">Press <b>/</b> anytime to search · <b>F</b> for full screen</p>
-        <p class="legal-line lbl">Glassnote v3.0 (Rust) · Based on NetherFlow by Volodya.rua · <button class="inline-link" data-legal="terms">Terms</button> · <button class="inline-link" data-legal="privacy">Privacy</button> · <button class="inline-link" data-legal="licenses">Licenses</button></p>
+        <p class="legal-line lbl">Glassnote v3.0.1 (Rust) · Based on NetherFlow by Volodya.rua · <button class="inline-link" data-legal="terms">Terms</button> · <button class="inline-link" data-legal="privacy">Privacy</button> · <button class="inline-link" data-legal="licenses">Licenses</button></p>
       </div>
       <section id="recent" class="recent" aria-label="Recently played"></section>
     </div>
@@ -2946,7 +2945,7 @@ body.skin-glass.sing:not(.home) .ab-bar { bottom: calc(100% + 12px + 48px + 8px)
   <div class="acts lbl"><button id="storyClose" class="link">Close</button><button id="storyCopy" class="link">Copy</button><button id="storyImgBtn" class="link">Save picture</button><button id="storyShare" class="pill" hidden>Save video</button></div>
 </dialog>
 <dialog id="consent" class="consent" aria-labelledby="consentTitle">
-  <div class="kicker lbl">Welcome to Glassnote v3.0 · Based on NetherFlow by Volodya.rua</div>
+  <div class="kicker lbl">Welcome to Glassnote v3.0.1 · Based on NetherFlow by Volodya.rua</div>
   <h2 id="consentTitle" tabindex="-1" autofocus>Before you press play</h2>
   <p>Glassnote is a free, open-source player for personal use. It plays songs from YouTube, podcasts from their own hosts and free audiobooks from the Internet Archive, and shows lyrics from third-party services. It doesn't host any music, podcasts or lyrics, and it isn't affiliated with any of those services. It shows no ads of its own and doesn't block or skip anything. It can also save songs on your device for offline listening by downloading them from YouTube, which YouTube's terms don't allow (and the rights holders or the law where you live may not either), and make short story clips of a song to share: those choices are yours. A playlist you choose to edit together is kept, encrypted, on Glassnote's own relay (with public relays as a backup), and anyone with its link can see and change it. There are no accounts and no tracking of what you do. <span id="countSay">Each install is counted once, with nothing about you (untick Count me once to skip it).</span></p>
   <p>By continuing you agree to the <button class="inline-link" data-legal="terms">Terms of Use</button> and the <button class="inline-link" data-legal="privacy">Privacy Policy</button>.</p>
@@ -2956,7 +2955,7 @@ body.skin-glass.sing:not(.home) .ab-bar { bottom: calc(100% + 12px + 48px + 8px)
 </dialog>
 
 <dialog id="about" class="about" aria-label="About Glassnote: terms, privacy and licenses">
-  <div class="s-top lbl"><button id="closeAbout" class="link">← Back<kbd>esc</kbd></button><span tabindex="-1" autofocus>Glassnote v3.0 · Based on NetherFlow by Volodya.rua</span></div>
+  <div class="s-top lbl"><button id="closeAbout" class="link">← Back<kbd>esc</kbd></button><span tabindex="-1" autofocus>Glassnote v3.0.1 · Based on NetherFlow by Volodya.rua</span></div>
   <nav class="legal-tabs lbl"><button data-legal="terms">Terms of Use</button><button data-legal="privacy">Privacy</button><button data-legal="licenses">Licenses</button><button id="creditsTab">Credits</button></nav>
   <iframe id="legalFrame" title="Terms, privacy and licenses"></iframe>
   <section id="creditsPane" class="credits" hidden aria-labelledby="creditsTitle">
@@ -14185,7 +14184,7 @@ function qTurn(from, to) {
     for (const e of [r, ...r.querySelectorAll('[title],[aria-label],[placeholder],[alt]')]) if (!off(e.parentNode) || e === r) for (const a of A) { const x = e.getAttribute(a); if (x && has(x) && !e.closest('#about, .consent')) e.setAttribute(a, sw(x)); }
   };
   fix(document.body); if (has(document.title)) document.title = sw(document.title);
-  const a = $('about').querySelector('.s-top span'); if (a) a.textContent = to === 'NetherFlow' ? 'Glassnote v3.0 · Based on NetherFlow by Volodya.rua' : `${to} (NetherFlow) · by Volodya.rua`;
+  const a = $('about').querySelector('.s-top span'); if (a) a.textContent = to === 'NetherFlow' ? 'Glassnote v3.0.1 · Based on NetherFlow by Volodya.rua' : `${to} (NetherFlow) · by Volodya.rua`;
   return { fix, sw, A, has };
 }
 async function qLook(w) {
@@ -14403,7 +14402,7 @@ if (window.netherflowApp?.island) {
       // (playing: as the page has it — YouTube's brief "paused" while it buffers left out)
       playing, t: P.t, dur: P.dur, vol: muted ? 0 : volAt(volume), repeat, liked: isLiked(current), next: hasNext(), bars, glow: islandGlow,
       pal: { bg: pal.bg, a: pal.a, b: pal.b, ink: pal.ink } });
-  }, 33);
+  }, 100);
   netherflowApp.onIsland((cmd, v) => {
     if (cmd === 'toggle') toggle();
     else if (cmd === 'next') nextTrack();

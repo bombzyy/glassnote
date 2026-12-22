@@ -3,57 +3,141 @@
 use glassnote_core::GlassnoteEngine;
 use glassnote_server::build_embedded_router;
 use std::net::SocketAddr;
-use std::sync::Arc;
-use tauri::{Emitter, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
+struct IslandRuntime {
+    url: url::Url,
+    last_visible: Option<bool>,
+    last_size: Option<(u32, u32)>,
+    moving: bool,
+}
+
+fn ensure_island_window(app: &AppHandle, url: &url::Url) -> Option<WebviewWindow> {
+    if let Some(existing) = app.get_webview_window("island") {
+        return Some(existing);
+    }
+    WebviewWindowBuilder::new(app, "island", WebviewUrl::External(url.clone()))
+        .title("Glassnote Island")
+        .inner_size(240.0, 72.0)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .visible(false)
+        .build()
+        .ok()
+}
+
 #[tauri::command]
-fn sync_island_state(app: tauri::AppHandle, visible: bool) -> Result<(), String> {
-    if let Some(island) = app.get_webview_window("island") {
-        if visible {
-            let _ = island.set_always_on_top(true);
-            let _ = island.show();
-        } else {
-            let _ = island.hide();
+fn sync_island_state(
+    app: AppHandle,
+    island_state: State<'_, Mutex<IslandRuntime>>,
+    visible: bool,
+) -> Result<(), String> {
+    let url_to_open = {
+        let mut rt = island_state.lock().map_err(|_| "island state poisoned")?;
+        let target = visible || rt.moving;
+        if rt.last_visible == Some(target) {
+            return Ok(());
         }
-        let _ = island.emit("glassnote-island-visible", visible);
+        rt.last_visible = Some(target);
+        if target {
+            Some(rt.url.clone())
+        } else {
+            None
+        }
+    };
+
+    if let Some(url) = url_to_open {
+        if let Some(island) = ensure_island_window(&app, &url) {
+            let _ = island.show();
+            let _ = island.emit("glassnote-island-visible", true);
+        }
+    } else if let Some(island) = app.get_webview_window("island") {
+        let _ = island.emit("glassnote-island-visible", false);
+        let _ = island.hide();
     }
     Ok(())
 }
 
 #[tauri::command]
-fn resize_island(app: tauri::AppHandle, width: f64, height: f64) -> Result<(), String> {
+fn resize_island(
+    app: AppHandle,
+    island_state: State<'_, Mutex<IslandRuntime>>,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    let w = width.clamp(160.0, 480.0).round() as u32;
+    let h = height.clamp(44.0, 280.0).round() as u32;
+    {
+        let mut rt = island_state.lock().map_err(|_| "island state poisoned")?;
+        if let Some((pw, ph)) = rt.last_size {
+            if pw.abs_diff(w) < 2 && ph.abs_diff(h) < 2 {
+                return Ok(());
+            }
+        }
+        rt.last_size = Some((w, h));
+    }
     if let Some(island) = app.get_webview_window("island") {
-        let w = width.clamp(160.0, 480.0);
-        let h = height.clamp(44.0, 280.0);
-        let _ = island.set_size(LogicalSize::new(w, h));
+        let _ = island.set_size(LogicalSize::new(w as f64, h as f64));
     }
     Ok(())
 }
 
 #[tauri::command]
-fn island_place(app: tauri::AppHandle, what: String) -> Result<(), String> {
-    if let Some(island) = app.get_webview_window("island") {
+fn island_place(
+    app: AppHandle,
+    island_state: State<'_, Mutex<IslandRuntime>>,
+    what: String,
+) -> Result<(), String> {
+    let url_for_move = {
+        let mut rt = island_state.lock().map_err(|_| "island state poisoned")?;
         match what.as_str() {
             "move" => {
-                let _ = island.emit("glassnote-island-moving", true);
-                let _ = island.show();
+                rt.moving = true;
+                rt.last_visible = Some(true);
+                Some(rt.url.clone())
             }
-            "done" => {
+            "done" | "reset" => {
+                rt.moving = false;
+                None
+            }
+            _ => return Ok(()),
+        }
+    };
+
+    match what.as_str() {
+        "move" => {
+            if let Some(url) = url_for_move {
+                if let Some(island) = ensure_island_window(&app, &url) {
+                    let _ = island.show();
+                    let _ = island.emit("glassnote-island-visible", true);
+                    let _ = island.emit("glassnote-island-moving", true);
+                }
+            }
+        }
+        "done" => {
+            if let Some(island) = app.get_webview_window("island") {
                 let _ = island.emit("glassnote-island-moving", false);
             }
-            "reset" => {
+        }
+        "reset" => {
+            if let Some(island) = app.get_webview_window("island") {
                 let _ = island.center();
                 let _ = island.emit("glassnote-island-moving", false);
             }
-            _ => {}
         }
+        _ => {}
     }
     Ok(())
 }
 
 #[tauri::command]
-fn focus_main_window(app: tauri::AppHandle) -> Result<(), String> {
+fn focus_main_window(app: AppHandle) -> Result<(), String> {
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.unminimize();
         let _ = main.show();
@@ -87,28 +171,14 @@ fn apply_platform_vibrancy(window: &WebviewWindow, mode: &str) {
     }
 }
 
-#[cfg(target_os = "windows")]
-fn apply_platform_vibrancy(window: &WebviewWindow, mode: &str) {
-    use window_vibrancy::{apply_acrylic, apply_mica, clear_acrylic, clear_mica};
-    let _ = clear_acrylic(window);
-    let _ = clear_mica(window);
-    match mode {
-        "acrylic" => {
-            let _ = apply_acrylic(window, Some((8, 10, 14, 150)));
-        }
-        _ => {
-            if apply_mica(window, Some(true)).is_err() {
-                let _ = apply_acrylic(window, Some((8, 10, 14, 165)));
-            }
-        }
-    }
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+// On Windows 11 WebView2, pairing transparent(true) + Mica/Acrylic with a full-screen
+// opaque WebGL shader and CSS backdrop-filter stalls DWM composition and causes
+// "Not Responding" ghost frames on hybrid-GPU laptops. Glassnote's built-in shaders
+// and Glass skin already render their own crisp GPU glass inside the opaque window.
+#[cfg(not(target_os = "macos"))]
 fn apply_platform_vibrancy(_window: &WebviewWindow, _mode: &str) {}
 
-fn spawn_loopback_server(engine: Arc<GlassnoteEngine>) -> String {
-    let rt = tokio::runtime::Handle::current();
+fn spawn_loopback_server(rt: &tokio::runtime::Runtime, engine: Arc<GlassnoteEngine>) -> String {
     let (tx, rx) = std::sync::mpsc::channel::<String>();
 
     rt.spawn(async move {
@@ -150,42 +220,36 @@ fn main() {
         .preferences
         .vibrancy_mode;
 
-    let _guard = rt.enter();
-    let server_base = spawn_loopback_server(engine);
-    tracing::info!("Embedded Glassnote v3.0 server bound at {}", server_base);
+    // Keep the runtime alive on its worker threads without entering its context on the GUI thread.
+    let server_base = spawn_loopback_server(&rt, engine);
+    tracing::info!("Embedded Glassnote v3.0.1 server bound at {}", server_base);
 
     let main_url: url::Url = format!("{}/", server_base).parse().expect("valid main URL");
     let island_url: url::Url = format!("{}/island.html", server_base)
         .parse()
         .expect("valid island URL");
 
+    let island_state = Mutex::new(IslandRuntime {
+        url: island_url,
+        last_visible: Some(false),
+        last_size: None,
+        moving: false,
+    });
+
     tauri::Builder::default()
+        .manage(island_state)
         .setup(move |app| {
             let main_win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(main_url))
                 .title("Glassnote")
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(880.0, 600.0)
                 .decorations(false)
-                .transparent(true)
+                .transparent(cfg!(target_os = "macos"))
                 .shadow(true)
                 .center()
                 .resizable(true)
                 .build()?;
             apply_platform_vibrancy(&main_win, &initial_vibrancy);
-
-            let _island_win =
-                WebviewWindowBuilder::new(app, "island", WebviewUrl::External(island_url))
-                    .title("Glassnote Island")
-                    .inner_size(240.0, 72.0)
-                    .decorations(false)
-                    .transparent(true)
-                    .shadow(false)
-                    .always_on_top(true)
-                    .skip_taskbar(true)
-                    .resizable(false)
-                    .visible(false)
-                    .build();
-
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
