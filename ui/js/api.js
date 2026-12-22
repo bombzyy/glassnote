@@ -199,6 +199,45 @@ export async function fetchSuggestions(query) {
   return data.suggestions || [];
 }
 
+export function isDesktopTauri() {
+  return isTauri();
+}
+
+export async function prefetchStreams(tracks) {
+  const ids = (tracks || [])
+    .filter((t) => t && t.source === "youtube" && t.id)
+    .slice(0, 3)
+    .map((t) => t.id);
+  if (!ids.length) return;
+  const base = isTauri() ? cachedProxyBase : "";
+  try {
+    await fetch(`${base}/api/prefetch?ids=${encodeURIComponent(ids.join(","))}`);
+  } catch {}
+}
+
+export async function fetchStreamMeta(track) {
+  if (!track || track.source === "catalog") return null;
+  const base = isTauri() ? cachedProxyBase : "";
+  try {
+    const res = await fetch(`${base}/api/stream-meta/${encodeURIComponent(track.source)}/${encodeURIComponent(track.id)}`);
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveLink(url) {
+  const base = isTauri() ? cachedProxyBase : "";
+  const res = await fetch(`${base}/api/resolve-link?url=${encodeURIComponent(url.trim())}`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  return data.tracks || [];
+}
+
 export async function fetchRadio(artist, title, limit = 12) {
   const base = isTauri() ? cachedProxyBase : "";
   const params = new URLSearchParams({ artist: artist || "", title: title || "", limit: String(limit) });
@@ -208,8 +247,17 @@ export async function fetchRadio(artist, title, limit = 12) {
   return data.tracks || [];
 }
 
+export function emitIslandState(payload) {
+  try {
+    if (window.__TAURI__?.event?.emit) {
+      window.__TAURI__.event.emit("glassnote-state", payload);
+    }
+  } catch {}
+}
+
 export function wireDesktopWindowControls(winControlsEl, minBtn, maxBtn, closeBtn) {
   if (!isTauri() || !window.__TAURI__?.window?.getCurrentWindow) return;
+  document.body.classList.add("tauri-desktop");
   const appWindow = window.__TAURI__.window.getCurrentWindow();
   winControlsEl.hidden = false;
   minBtn.addEventListener("click", () => appWindow.minimize());

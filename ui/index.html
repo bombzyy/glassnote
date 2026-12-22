@@ -1,20 +1,27 @@
 <!doctype html>
+<!-- Glassnote v2.0 - Based on NetherFlow by Volodya.rua (https://github.com/volodya-rua/NetherFlow) - GNU GPL v3 only -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Glassnote — Turn silence into song</title>
-  <meta name="description" content="Rust-powered music player with 60 moods, 36 audio-reactive WebGL shaders, 27 kinetic word-synced lyrics animations, 32 font pairs, 12 timeline visualizers, draggable SVG curve EQ, and direct Audius + YouTube + iTunes catalog streaming." />
+  <meta name="description" content="Rust-powered music player with exact Liquid Glass optics, 60 moods, 36 GLSL shaders, 27 kinetic lyric animations + Extreme cuts, 8 Beat Rings, 11 Edge Glows, 12 timelines, draggable SVG EQ, and zero-setup YouTube + Audius + iTunes streaming." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Anton&family=Bangers&family=Black+Ops+One&family=Chakra+Petch:wght@500;700&family=Cinzel:wght@700&family=Cormorant+Garamond:ital,wght@0,500;1,500&family=DM+Serif+Display&family=Fraunces:ital,opsz,wght@0,9..144,600;1,9..144,400&family=Instrument+Serif:ital@0;1&family=Libre+Bodoni:ital,wght@0,600;1,400&family=Limelight&family=Martian+Mono:wght@400;500&family=Monoton&family=Orbitron:wght@600;800&family=Pacifico&family=Permanent+Marker&family=Playfair+Display:ital,wght@0,600;1,600&family=Press+Start+2P&family=Rubik+Glitch&family=Rubik+Vinyl&family=Sedgwick+Ave+Display&family=Space+Mono:wght@400;700&family=Special+Elite&family=Tilt+Neon&family=Tilt+Prism&family=Unbounded:wght@600;800&family=VT323&family=Yellowtail&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Anton&family=Bangers&family=Black+Ops+One&family=Chakra+Petch:wght@500;700&family=Cinzel:wght@700&family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400;1,500&family=DM+Serif+Display&family=Fraunces:ital,opsz,wght@0,9..144,600;1,9..144,400&family=Instrument+Serif:ital@0;1&family=Libre+Bodoni:ital,wght@0,600;1,400&family=Limelight&family=Martian+Mono:wght@300;400;500&family=Monoton&family=Orbitron:wght@600;800&family=Pacifico&family=Permanent+Marker&family=Playfair+Display:ital,wght@0,600;1,600&family=Press+Start+2P&family=Rubik+Glitch&family=Rubik+Vinyl&family=Sedgwick+Ave+Display&family=Space+Mono:wght@400;700&family=Special+Elite&family=Tilt+Neon&family=Tilt+Prism&family=Unbounded:wght@600;800&family=VT323&family=Yellowtail&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
-<body data-skin="glass" data-anim="tower" data-mode="home" data-beat="true">
+<body class="home" data-skin="glass" data-anim="tower" data-mode="home" data-beat="true">
   <!-- Full-viewport live 36-mode WebGL GLSL shader backdrop -->
   <canvas id="bgCanvas" aria-hidden="true"></canvas>
   <div class="grain" aria-hidden="true"></div>
-  <div class="beat-edges" aria-hidden="true"></div>
+
+  <!-- Extreme Lyrics Cut Overlay + Particle FX canvas (under UI, over backdrop) -->
+  <canvas id="kin" aria-hidden="true"></canvas>
+  <div id="kinOverlay" class="kin-overlay" hidden aria-hidden="true"></div>
+
+  <!-- Full-window Beat Ring (8 styles) + Edge Glow (11 styles) + Oscilloscope canvas (hidden on body.home) -->
+  <canvas id="viz" aria-hidden="true"></canvas>
 
   <!-- Floating Karaoke / Sing voice slider bar -->
   <div id="singBar" class="singbar lbl" hidden>
@@ -25,7 +32,7 @@
     <button id="singClose" class="icon-btn" aria-label="Exit Sing mode">×</button>
   </div>
 
-  <!-- POPOVERS -->
+  <!-- ANCHORED GLASS POPOVERS -->
   <div id="moodsPanel" class="popover moods-pop" hidden aria-label="Moods and shader backgrounds"></div>
   <div id="settingsPanel" class="popover settings-pop" hidden aria-label="Settings and looks"></div>
   <div id="queuePanel" class="popover queue-pop" hidden aria-label="Queue"></div>
@@ -34,7 +41,7 @@
   <!-- Interactive SVG Bezier Curve Equalizer -->
   <div id="eqPanel" class="popover eq-pop" hidden aria-label="Equalizer">
     <div class="eq-top">
-      <h3>Equalizer & Sound Tools</h3>
+      <h3>Equalizer</h3>
       <label class="eq-switch-lbl lbl">
         <span id="eqState">On</span>
         <button id="eqSwitch" class="switch" role="switch" aria-checked="true" aria-label="Equalizer on or off"></button>
@@ -42,11 +49,15 @@
     </div>
     <div id="eqPresets" class="presets lbl"></div>
     <svg id="eqGraph" class="eq-graph" viewBox="0 0 600 210" aria-label="Equalizer frequency curve"></svg>
-    <p class="eq-note lbl">Drag points vertically · arrow keys nudge selected band</p>
+    <p class="eq-note lbl">Drag the points · arrow keys on a point nudge it</p>
     <div class="eq-tools">
       <div class="eq-tool-row">
         <span class="lbl">Boost <b id="boostLbl">100%</b></span>
         <input id="boostSlider" class="range" type="range" min="100" max="300" step="5" value="100" />
+      </div>
+      <div class="eq-tool-row">
+        <span class="lbl">Crossfade <b id="xfadeLbl">Off</b></span>
+        <input id="xfadeSlider" class="range" type="range" min="0" max="12" step="1" value="0" />
       </div>
       <div class="eq-tool-row">
         <span class="lbl">360° Space</span>
@@ -54,53 +65,58 @@
       </div>
       <div class="eq-toggles">
         <label><input type="checkbox" id="clarityToggle" /> Clarity</label>
-        <label><input type="checkbox" id="nightToggle" /> Night Mode</label>
+        <label><input type="checkbox" id="nightToggle" /> Night</label>
         <label><input type="checkbox" id="crossfeedToggle" /> Crossfeed</label>
+        <label><input type="checkbox" id="normalizeToggle" checked /> Level</label>
+        <label><input type="checkbox" id="scopeToggle" /> Scope</label>
       </div>
     </div>
   </div>
 
-  <!-- Desktop Window Controls -->
+  <!-- Desktop Window Controls (Tauri v2 frameless window) -->
   <div id="winctl" class="winctl" hidden>
     <button data-a="min" id="winMin" aria-label="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
     <button data-a="max" id="winMax" aria-label="Maximize"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg></button>
     <button data-a="close" id="winClose" aria-label="Close"><svg viewBox="0 0 10 10"><path d="M.5.5l9 9M9.5.5l-9 9"/></svg></button>
   </div>
 
-  <!-- MAIN 3-ROW EDGE-TO-EDGE CINEMA FRAME (Exact NetherFlow layout — NO sidebar) -->
+  <!-- EXACT NETHERFLOW 3-ROW EDGE-TO-EDGE CINEMA FRAME -->
   <div class="frame" id="appFrame">
-    <!-- Row 1: Top Header -->
     <header class="top" data-tauri-drag-region>
       <div class="top-l" data-tauri-drag-region>
-        <button id="toHome" class="nav-ico" title="Home" aria-label="Back to home screen">
+        <button id="toHome" class="to-home nav-ico" title="Home" aria-label="Back to home screen">
           <svg viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>
         </button>
         <button id="brand" class="brand" aria-label="About Glassnote">
           <svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M9 18V6l11-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>
           </svg>
-          <span>glassnote</span>
-        </button>
-        <button id="moodBtn" class="mood-pill lbl" title="Pick a mood & shader (M cycles)">
-          <i></i>
-          <span class="k">Mood</span>
-          <b id="moodName">Ember</b>
-          <svg class="chev" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>
+          <span class="wm">Glassnote<sup>RS</sup></span>
         </button>
       </div>
+
+      <button id="moodBtn" class="mood-pill lbl" title="Pick a mood & shader (M cycles)">
+        <i></i>
+        <span class="k">Mood</span>
+        <b id="moodName">Ember</b>
+        <svg class="chev" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></svg>
+      </button>
 
       <nav class="top-nav lbl" aria-label="Primary actions">
         <button id="openSearch" class="nav-ico hot" title="Search (/)" aria-label="Search">
           <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="M15.6 15.6 21 21M7.5 9.5v2M10.5 7.5v6M13.5 9v3"/></svg>
         </button>
         <button id="openLib" class="nav-ico" title="Library & Explore (L)" aria-label="Library">
-          <svg viewBox="0 0 24 24"><rect x="3" y="5" width="12" height="14" rx="2"/><path d="M15 8a5 5 0 0 1 0 8M18 5.5a8.5 8.5 0 0 1 0 13"/></svg>
+          <svg viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="12" height="15" rx="2"/><path d="M14.5 7.76a4.5 4.5 0 0 1 0 8.48M17.5 5.16a7 7 0 0 1 0 13.68"/></svg>
         </button>
         <button id="settingsBtn" class="nav-ico" title="Looks, Fonts & Settings (S)" aria-label="Settings">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12"/></svg>
         </button>
         <button id="eqBtn" class="nav-ico" title="Equalizer & Sound Tools (E)" aria-label="Equalizer">
           <svg viewBox="0 0 24 24"><path d="M6 4v8.5M6 16.5V20M12 4v2.5M12 10.5V20M18 4v6.5M18 14.5V20"/><circle cx="6" cy="14.5" r="2"/><circle cx="12" cy="8.5" r="2"/><circle cx="18" cy="12.5" r="2"/></svg>
+        </button>
+        <button id="cmdBtn" class="nav-ico" title="Command Palette (Ctrl+K)" aria-label="Command palette">
+          <svg viewBox="0 0 24 24"><path d="M9 6l-4 6 4 6M15 6l4 6-4 6"/></svg>
         </button>
         <button id="islandBtn" class="nav-ico" title="Now-Playing Island (Ctrl+Alt+I)" aria-label="Toggle island">
           <svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="4"/><circle cx="8" cy="12" r="1.4" fill="currentColor"/></svg>
@@ -111,7 +127,6 @@
       </nav>
     </header>
 
-    <!-- Row 2: Edge-to-Edge Center Stage -->
     <section class="mid">
       <div class="stage-wrap">
         <!-- Spinning Vinyl Cover Stage -->
@@ -122,7 +137,7 @@
           </div>
           <div class="cs-text">
             <p id="csTitle" class="cs-title">Select a song</p>
-            <p id="csSub" class="cs-sub lbl">Audius 320k · YouTube · iTunes HD</p>
+            <p id="csSub" class="cs-sub lbl">Direct Innertube · Audius 320k · iTunes HD</p>
             <p id="csLine" class="cs-line" dir="auto"></p>
           </div>
         </div>
@@ -134,10 +149,10 @@
           <div class="lyrics-pad-bottom"></div>
         </main>
 
-        <!-- Monumental Idle Home Deck -->
+        <!-- EXACT NETHERFLOW VERTICAL HOME STAGE -->
         <div id="homeStage" class="stage home-stage">
-          <nav id="folders" class="folders" aria-label="Quick collections"></nav>
-          <div class="deck">
+          <nav id="folders" class="folders" aria-label="Your collections"></nav>
+          <div class="deck" id="homeDeck">
             <h1 class="msg">Turn silence<br><em>into song</em></h1>
             <button id="cta" class="cta">Search any song <span>⟶</span></button>
             <button id="homeNow" class="home-now" hidden>
@@ -145,9 +160,9 @@
               <span><small class="lbl">Now playing</small><b id="hnTitle"></b></span>
               <em>⟶</em>
             </button>
-            <p id="hint" class="hint lbl">Press <b>/</b> anytime to search · <b>F</b> for full screen · <b>M</b> cycles mood</p>
+            <p id="hint" class="hint lbl">Press <b>/</b> anytime to search · <b>Ctrl+K</b> command palette · <b>F</b> full screen</p>
             <p class="legal-line lbl">
-              Rust Edition · <button class="inline-link" id="openAboutBtn">Credits & Licenses</button> · Based on NetherFlow by Volodya.rua (GPL-3.0)
+              Rust Edition v2.0 · <button class="inline-link" id="openAboutBtn">Credits & Licenses</button> · Based on NetherFlow by Volodya.rua (GPL-3.0)
             </p>
           </div>
           <section id="recent" class="recent" aria-label="Recently played"></section>
@@ -158,17 +173,16 @@
       <aside id="map" class="map" aria-label="Song sections"></aside>
     </section>
 
-    <!-- Row 3: Full-width Waveform Scrubber + Signature Circular Play Dock -->
     <footer class="bottom">
       <div class="scrub">
         <canvas id="spec" aria-hidden="true"></canvas>
         <input id="seek" class="range seek" type="range" min="0" max="1000" value="0" aria-label="Seek playback" />
         <i id="abRange" class="ab-range" hidden></i>
         <div id="abBar" class="ab-bar" hidden>
-          <span class="lbl">A–B Loop</span>
+          <span class="lbl">Repeat a part</span>
           <button id="abA" class="pill ghost">Set A</button>
           <button id="abB" class="pill ghost">Set B</button>
-          <button id="abX" class="icon-btn" aria-label="Clear loop">×</button>
+          <button id="abX" class="icon-btn" aria-label="Stop repeating the part">×</button>
         </div>
       </div>
 
@@ -179,7 +193,7 @@
             <svg viewBox="0 0 24 24"><path d="M5 4h2.5v16H5zM20 4.8v14.4a1 1 0 0 1-1.5.86L8.6 13.3a1.5 1.5 0 0 1 0-2.6l9.9-6.76A1 1 0 0 1 20 4.8z"/></svg>
           </button>
 
-          <!-- Iconic Spinning Circular Badge Play Button -->
+          <!-- Iconic Play Button (Spinning Badge on Classic / Luminous Pearl Core on Glass) -->
           <button id="playBtn" class="play" aria-label="Play or pause">
             <span class="badge" aria-hidden="true">
               <svg viewBox="0 0 100 100">
@@ -214,11 +228,15 @@
             <div class="sub lbl">
               <button id="nowArtist" class="artist-link">Nobody yet</button>
               <span id="nowSource" class="src-badge" hidden></span>
+              <span id="qualityBadge" class="src-badge q-badge" hidden></span>
               <span id="syncModeTag" class="sync-tag" hidden></span>
             </div>
           </div>
           <button id="likeBtn" class="icon-btn like" title="Like" aria-label="Like" disabled>
             <svg viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.5 8.1 3.6 4.5 7.2 4.5c2.1 0 3.6 1.2 4.8 2.9 1.2-1.7 2.7-2.9 4.8-2.9 3.6 0 5.7 3.6 4.5 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/></svg>
+          </button>
+          <button id="extremeBtn" class="icon-btn" title="Extreme Lyrics Cut Mode" aria-label="Extreme lyrics mode">
+            <svg viewBox="0 0 24 24" class="stroked"><path d="M13 2 4 14h7l-1 8 10-12h-7l1-8z"/></svg>
           </button>
           <button id="singBtn" class="icon-btn" title="Sing — Karaoke Vocal Cut" aria-label="Sing karaoke mode">
             <svg viewBox="0 0 24 24" class="stroked"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
@@ -241,7 +259,7 @@
         </div>
 
         <div class="volume">
-          <button id="volBtn" class="icon-btn" title="Mute (M)" aria-label="Mute">
+          <button id="volBtn" class="icon-btn" title="Mute (X)" aria-label="Mute">
             <svg viewBox="0 0 24 24" class="stroked"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
           </button>
           <input id="volSlider" class="range vol" type="range" min="0" max="2" step="0.01" value="1" title="Volume (up to 200% boost)" aria-label="Volume" />
@@ -250,7 +268,7 @@
     </footer>
   </div>
 
-  <!-- FULL-GLASS SEARCH DIALOG -->
+  <!-- FULL-GLASS SEARCH DIALOG (supports direct YouTube / Audius URL paste & recent searches) -->
   <dialog id="searchDlg" class="glass-dlg" aria-label="Search songs">
     <div class="dlg-top lbl">
       <button id="closeSearch" class="link">← Back <kbd>esc</kbd></button>
@@ -260,11 +278,12 @@
         <button class="src-pill" data-src="youtube">YouTube</button>
       </div>
     </div>
-    <input id="searchInput" class="big-q" type="search" placeholder="Type a song, artist, or typo…" autocomplete="off" spellcheck="false" />
+    <input id="searchInput" class="big-q" type="search" placeholder="Search song, artist, typo — or paste a YouTube / Audius link…" autocomplete="off" spellcheck="false" />
     <div class="s-mid">
-      <div id="searchStatus" class="lbl muted">iTunes HD · Audius 320k · YouTube — instant play.</div>
+      <div id="searchStatus" class="lbl muted">Direct Innertube · Audius 320k · iTunes HD — zero yt-dlp setup required.</div>
       <div id="suggChips" class="chips"></div>
     </div>
+    <div id="searchRecent" class="chips"></div>
     <div id="searchHero" class="search-hero" hidden></div>
     <div id="searchResults" class="results-list"></div>
   </dialog>
@@ -286,6 +305,12 @@
       <div id="libActions"></div>
     </div>
     <div id="libContent"></div>
+  </dialog>
+
+  <!-- COMMAND PALETTE (Innovation: Ctrl+K instant launcher for moods, shaders, animations, themes & playback) -->
+  <dialog id="cmdDlg" class="cmd-dlg" aria-label="Command palette">
+    <input id="cmdInput" class="cmd-input" type="search" placeholder="Jump to a mood, shader, lyric animation, skin, or action…" autocomplete="off" spellcheck="false" />
+    <div id="cmdList" class="cmd-list"></div>
   </dialog>
 
   <!-- FULL-SCREEN DRIVE MODE -->
@@ -326,8 +351,8 @@
   <!-- ABOUT, CREDITS & DIAGNOSTICS DIALOG -->
   <dialog id="aboutDlg" class="consent-dlg" aria-label="About Glassnote">
     <div class="kicker lbl">About & Legal Notices</div>
-    <h2>Glassnote v1.0 · Rust Edition</h2>
-    <p>Original Rust desktop backend (`glassnote-core` + `glassnote-server` + `Tauri v2`) streaming directly from Audius (320 kbps), YouTube (`yt-dlp` / Piped), and Apple iTunes Search API, with word-synced LRCLIB / TTML lyrics.</p>
+    <h2>Glassnote v2.0 · Rust Edition</h2>
+    <p>Pure-Rust desktop audio engine (`glassnote-core` + `glassnote-server` + `Tauri v2`) with zero-setup Innertube YouTube streaming, Audius 320 kbps, iTunes HD artwork, AMLL TTML + NetEase YRC + LRCLIB word-synced lyrics, DJ crossfade, and loudness normalization.</p>
     <p class="credit-box"><strong>Based on NetherFlow by Volodya.rua</strong><br/>https://github.com/volodya-rua/NetherFlow<br/>Licensed under GNU GPL v3. Glassnote maintains its own name and logo.</p>
     <div id="diagBox" class="diag-grid"></div>
     <div class="dlg-acts">
@@ -335,7 +360,7 @@
     </div>
   </dialog>
 
-  <!-- Floating in-browser Dynamic Island pill (used when toggled outside Tauri desktop) -->
+  <!-- Floating in-browser Dynamic Island pill -->
   <div id="floatIsland" class="float-island" hidden>
     <i id="fiArt"></i>
     <div class="fi-meta"><b id="fiTitle">Glassnote</b><span id="fiArtist">Paused</span></div>
@@ -345,7 +370,9 @@
   </div>
 
   <div id="toast" class="toast" hidden role="status"></div>
+  <!-- Dual audio decks for seamless DJ crossfade -->
   <audio id="audioEl" crossorigin="anonymous" preload="auto"></audio>
+  <audio id="audioElB" crossorigin="anonymous" preload="auto"></audio>
 
   <script type="module" src="js/app.js"></script>
 </body>

@@ -23,6 +23,7 @@ pub async fn serve_embedded(uri: Uri) -> Response {
         "js/lyrics.js" => Some((include_bytes!("../../../ui/js/lyrics.js"), "text/javascript; charset=utf-8")),
         "js/shaders.js" => Some((include_bytes!("../../../ui/js/shaders.js"), "text/javascript; charset=utf-8")),
         "js/timeline.js" => Some((include_bytes!("../../../ui/js/timeline.js"), "text/javascript; charset=utf-8")),
+        "js/viz.js" => Some((include_bytes!("../../../ui/js/viz.js"), "text/javascript; charset=utf-8")),
         _ => None,
     };
 

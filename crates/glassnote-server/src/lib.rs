@@ -84,6 +84,16 @@ struct RadioQuery {
     limit: Option<usize>,
 }
 
+#[derive(Debug, Deserialize)]
+struct PrefetchQuery {
+    ids: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ResolveLinkQuery {
+    url: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 struct LikeResponse {
     liked: bool,
@@ -116,7 +126,14 @@ pub fn build_api_router(engine: Arc<GlassnoteEngine>) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(Any)
         .allow_methods(Any)
-        .allow_headers(Any);
+        .allow_headers(Any)
+        .expose_headers([
+            header::HeaderName::from_static("x-glassnote-loudness-db"),
+            header::HeaderName::from_static("x-glassnote-bitrate"),
+            header::CONTENT_TYPE,
+            header::CONTENT_LENGTH,
+            header::CONTENT_RANGE,
+        ]);
 
     Router::new()
         .route("/api/health", get(health))
@@ -125,7 +142,10 @@ pub fn build_api_router(engine: Arc<GlassnoteEngine>) -> Router {
         .route("/api/search", get(search))
         .route("/api/suggest", get(suggest))
         .route("/api/radio", get(radio))
+        .route("/api/prefetch", get(prefetch_streams))
+        .route("/api/resolve-link", get(resolve_link))
         .route("/api/resolve-play", post(resolve_play))
+        .route("/api/stream-meta/{source}/{id}", get(stream_meta))
         .route("/api/stream/{source}/{id}", get(stream_audio))
         .route("/api/lyrics", get(lyrics))
         .route("/api/library", get(get_library))
@@ -198,6 +218,57 @@ async fn lyrics(
     }
 }
 
+async fn prefetch_streams(
+    State(state): State<AppState>,
+    Query(q): Query<PrefetchQuery>,
+) -> impl IntoResponse {
+    let ids: Vec<String> = q
+        .ids
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .take(3)
+        .map(str::to_string)
+        .collect();
+    let count = ids.len();
+    if !ids.is_empty() {
+        state.engine.prefetch_youtube(ids);
+    }
+    Json(serde_json::json!({ "queued": count }))
+}
+
+async fn resolve_link(
+    State(state): State<AppState>,
+    Query(q): Query<ResolveLinkQuery>,
+) -> Response {
+    let raw = q.url.unwrap_or_default();
+    match state.engine.resolve_link(&raw).await {
+        Ok(tracks) => Json(serde_json::json!({ "tracks": tracks })).into_response(),
+        Err(e) => map_core_error(e),
+    }
+}
+
+async fn stream_meta(
+    State(state): State<AppState>,
+    Path((source_raw, id)): Path<(String, String)>,
+) -> Response {
+    let Some(source) = TrackSource::parse(&source_raw) else {
+        return api_error(StatusCode::BAD_REQUEST, format!("unknown source: {}", source_raw));
+    };
+    match state.engine.resolve_stream(source, &id).await {
+        Ok(r) => Json(serde_json::json!({
+            "source": r.source,
+            "track_id": r.track_id,
+            "mime_type": r.mime_type,
+            "bitrate_kbps": r.bitrate_kbps,
+            "loudness_db": r.loudness_db
+        }))
+        .into_response(),
+        Err(e) => map_core_error(e),
+    }
+}
+
 /// Proxies direct YouTube or Audius audio streams with full HTTP Range seeking support.
 async fn stream_audio(
     State(state): State<AppState>,
@@ -239,6 +310,11 @@ async fn stream_audio(
 
     let upstream_status = upstream.status();
     if !upstream_status.is_success() && upstream_status != StatusCode::PARTIAL_CONTENT {
+        if source == TrackSource::YouTube
+            && (upstream_status == StatusCode::FORBIDDEN || upstream_status == StatusCode::GONE)
+        {
+            state.engine.forget_youtube(&id).await;
+        }
         return api_error(
             StatusCode::BAD_GATEWAY,
             format!("upstream returned HTTP {}", upstream_status),
@@ -252,6 +328,16 @@ async fn stream_audio(
         HeaderValue::from_static("private, max-age=600"),
     );
 
+    if let Some(ldb) = resolved.loudness_db {
+        if let Ok(v) = HeaderValue::from_str(&format!("{:.2}", ldb)) {
+            resp_headers.insert(header::HeaderName::from_static("x-glassnote-loudness-db"), v);
+        }
+    }
+    if let Some(br) = resolved.bitrate_kbps {
+        if let Ok(v) = HeaderValue::from_str(&br.to_string()) {
+            resp_headers.insert(header::HeaderName::from_static("x-glassnote-bitrate"), v);
+        }
+    }
     if let Some(ct) = upstream.headers().get(header::CONTENT_TYPE) {
         resp_headers.insert(header::CONTENT_TYPE, ct.clone());
     } else if let Some(mime) = resolved.mime_type.and_then(|m| HeaderValue::from_str(&m).ok()) {

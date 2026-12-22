@@ -32,7 +32,7 @@ pub struct GlassnoteEngine {
 impl GlassnoteEngine {
     pub async fn new(library_path: Option<PathBuf>) -> Result<Self, GlassnoteError> {
         let http = Client::builder()
-            .user_agent("Glassnote/0.2.0 (https://github.com/glassnote-app/glassnote)")
+            .user_agent("Glassnote/2.0.0 (https://github.com/bombzyy/glassnote)")
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(25))
             .redirect(reqwest::redirect::Policy::limited(6))
@@ -311,6 +311,87 @@ impl GlassnoteEngine {
         };
         let res = self.search(&query, SourceFilter::All, limit).await;
         res.tracks
+    }
+
+    /// Pre-resolves up to 3 upcoming YouTube stream URLs in the background for gapless transitions.
+    pub fn prefetch_youtube(&self, ids: Vec<String>) {
+        self.youtube.prefetch(ids);
+    }
+
+    /// Invalidates a cached YouTube stream URL (e.g. when upstream returns 403 or expires).
+    pub async fn forget_youtube(&self, id: &str) {
+        self.youtube.forget(id).await;
+    }
+
+    /// Resolves a pasted YouTube (`watch?v=`, `youtu.be/`, `music.youtube.com/watch?v=`) or Audius permalink URL.
+    pub async fn resolve_link(&self, raw_url: &str) -> Result<Vec<Track>, GlassnoteError> {
+        let trimmed = raw_url.trim();
+        let parsed = url::Url::parse(trimmed)?;
+        let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+
+        if host.contains("youtube.com") || host == "youtu.be" {
+            let vid = if host == "youtu.be" {
+                parsed.path().trim_matches('/').split('/').next().map(str::to_string)
+            } else {
+                parsed.query_pairs().find(|(k, _)| k == "v").map(|(_, v)| v.to_string())
+            };
+            if let Some(id) = vid.filter(|id| id.len() == 11) {
+                let hits = self
+                    .youtube
+                    .search_tracks(&format!("https://www.youtube.com/watch?v={}", id), 3)
+                    .await
+                    .unwrap_or_default();
+                if let Some(exact) = hits.into_iter().find(|t| t.id == id) {
+                    return Ok(vec![exact]);
+                }
+                return Ok(vec![Track {
+                    uid: Track::make_uid(TrackSource::YouTube, &id),
+                    id: id.clone(),
+                    source: TrackSource::YouTube,
+                    title: format!("YouTube Track ({})", id),
+                    artist: "YouTube".to_string(),
+                    artist_handle: None,
+                    album: None,
+                    duration_secs: 0,
+                    artwork_url: Some(format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", id)),
+                    thumbnail_url: Some(format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", id)),
+                    genre: None,
+                    mood: None,
+                    play_count: None,
+                    permalink: Some(format!("https://www.youtube.com/watch?v={}", id)),
+                }]);
+            }
+            if let Some(list_id) = parsed.query_pairs().find(|(k, _)| k == "list").map(|(_, v)| v.to_string()) {
+                let res = self.search(&list_id, SourceFilter::YouTube, 20).await;
+                if !res.tracks.is_empty() {
+                    return Ok(res.tracks);
+                }
+            }
+            return Err(GlassnoteError::BadRequest(
+                "Could not extract a YouTube video or playlist ID from URL".to_string(),
+            ));
+        }
+
+        if host.contains("audius.co") {
+            let slug = parsed.path().trim_matches('/').replace('/', " ").replace('-', " ");
+            let tracks = self.audius.search_tracks(&slug, 8).await?;
+            if let Some(exact) = tracks.iter().find(|t| {
+                t.permalink
+                    .as_deref()
+                    .map(|p| trimmed.starts_with(p) || p.contains(parsed.path()))
+                    .unwrap_or(false)
+            }) {
+                return Ok(vec![exact.clone()]);
+            }
+            if !tracks.is_empty() {
+                return Ok(tracks);
+            }
+            return Err(GlassnoteError::NotFound(trimmed.to_string()));
+        }
+
+        Err(GlassnoteError::BadRequest(
+            "Paste a YouTube or Audius track URL".to_string(),
+        ))
     }
 
     pub async fn diagnostics(&self) -> Diagnostics {

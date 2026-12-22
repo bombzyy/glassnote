@@ -7,12 +7,51 @@ use std::sync::{Arc, OnceLock};
 use tokio::sync::RwLock;
 
 pub const LRCLIB_BASE: &str = "https://lrclib.net";
-const USER_AGENT: &str = "Glassnote/0.1.0 (https://github.com/glassnote-app/glassnote)";
+const USER_AGENT: &str = "Glassnote/2.0.0 (https://github.com/bombzyy/glassnote)";
+const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 
 #[derive(Clone)]
 pub struct LyricsClient {
     http: Client,
     cache: Arc<RwLock<HashMap<String, LyricsPayload>>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NcmSearchResp {
+    result: Option<NcmSearchResult>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NcmSearchResult {
+    #[serde(default)]
+    songs: Vec<NcmSong>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NcmSong {
+    id: u64,
+    name: String,
+    #[serde(default)]
+    ar: Vec<NcmArtist>,
+    #[serde(default)]
+    dt: u64,
+}
+
+#[derive(Debug, Deserialize)]
+struct NcmArtist {
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct NcmLyricResp {
+    yrc: Option<NcmLyricBody>,
+    lrc: Option<NcmLyricBody>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NcmLyricBody {
+    lyric: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -42,9 +81,11 @@ impl LyricsClient {
         self.cache.read().await.len()
     }
 
-    /// Multi-tier LRCLIB lookup:
-    /// 1. Exact signature match (`/api/get`)
-    /// 2. Cleaned title/artist fuzzy search (`/api/search`) ranked by sync quality and duration delta
+    /// Multi-tier word-synced lyrics waterfall:
+    /// 1. Open AMLL TTML DB (hand-made word-by-word timing, keyed by NetEase id)
+    /// 2. NetEase Cloud Music YRC (exact word-by-word timing)
+    /// 3. LRCLIB exact `/api/get` & fuzzy `/api/search` (Lyricsfile YAML -> LRC -> plain)
+    /// 4. NetEase line-synced LRC fallback when LRCLIB misses
     pub async fn fetch_lyrics(
         &self,
         title: &str,
@@ -65,48 +106,222 @@ impl LyricsClient {
             return Ok(hit);
         }
 
-        // Tier 1: exact /api/get
-        let exact_attempt = self
-            .try_get_exact(&clean_title, &clean_artist, album, duration_secs)
-            .await;
+        // Run AMLL/NetEase word-sync lookup concurrently with LRCLIB lookup for snappy latency.
+        let (word_res, lrc_res) = tokio::join!(
+            self.fetch_amll_or_netease(&clean_title, &clean_artist, duration_secs),
+            self.fetch_lrclib_best(&clean_title, &clean_artist, album, duration_secs)
+        );
 
-        let payload = if let Ok(Some(record)) = exact_attempt {
-            build_payload_from_record(record)
-        } else {
-            // Tier 2: fuzzy /api/search
-            let search_query = if clean_artist.is_empty() {
-                clean_title.clone()
+        let payload = if let Some(exact_words) = word_res.as_ref().filter(|p| p.has_exact_word_sync) {
+            exact_words.clone()
+        } else if let Some(lrclib_p) = lrc_res.filter(|p| p.mode != LyricsSyncMode::NotFound) {
+            if lrclib_p.has_exact_word_sync || lrclib_p.mode == LyricsSyncMode::LineSynced {
+                lrclib_p
+            } else if let Some(ncm_lrc) = word_res.filter(|p| p.mode == LyricsSyncMode::LineSynced) {
+                ncm_lrc
             } else {
-                format!("{} {}", clean_artist, clean_title)
-            };
-            let candidates = self.search_lrclib(&search_query).await.unwrap_or_default();
-            let best = pick_best_record(candidates, &clean_title, &clean_artist, duration_secs);
-
-            match best {
-                Some(rec) => build_payload_from_record(rec),
-                None => {
-                    // Fallback search using cleaned title alone when artist string is noisy.
-                    let alt = self.search_lrclib(&clean_title).await.unwrap_or_default();
-                    match pick_best_record(alt, &clean_title, &clean_artist, duration_secs) {
-                        Some(rec) => build_payload_from_record(rec),
-                        None => LyricsPayload {
-                            mode: LyricsSyncMode::NotFound,
-                            source: "lrclib".to_string(),
-                            matched_title: None,
-                            matched_artist: None,
-                            matched_duration_secs: None,
-                            lines: Vec::new(),
-                            plain_text: None,
-                            has_exact_word_sync: false,
-                            cached: false,
-                        },
-                    }
-                }
+                lrclib_p
+            }
+        } else if let Some(ncm_fallback) = word_res {
+            ncm_fallback
+        } else {
+            LyricsPayload {
+                mode: LyricsSyncMode::NotFound,
+                source: "amll/netease/lrclib".to_string(),
+                matched_title: None,
+                matched_artist: None,
+                matched_duration_secs: None,
+                lines: Vec::new(),
+                plain_text: None,
+                has_exact_word_sync: false,
+                cached: false,
             }
         };
 
-        self.cache.write().await.insert(cache_key, payload.clone());
+        if payload.mode != LyricsSyncMode::NotFound {
+            self.cache.write().await.insert(cache_key, payload.clone());
+        }
         Ok(payload)
+    }
+
+    async fn fetch_lrclib_best(
+        &self,
+        clean_title: &str,
+        clean_artist: &str,
+        album: Option<&str>,
+        duration_secs: Option<u64>,
+    ) -> Option<LyricsPayload> {
+        // Tier 1: exact /api/get
+        let exact_attempt = self
+            .try_get_exact(clean_title, clean_artist, album, duration_secs)
+            .await;
+
+        if let Ok(Some(record)) = exact_attempt {
+            return Some(build_payload_from_record(record));
+        }
+
+        // Tier 2: fuzzy /api/search
+        let search_query = if clean_artist.is_empty() {
+            clean_title.to_string()
+        } else {
+            format!("{} {}", clean_artist, clean_title)
+        };
+        let candidates = self.search_lrclib(&search_query).await.unwrap_or_default();
+        if let Some(rec) = pick_best_record(candidates, clean_title, clean_artist, duration_secs) {
+            return Some(build_payload_from_record(rec));
+        }
+
+        // Fallback search using cleaned title alone when artist string is noisy.
+        let alt = self.search_lrclib(clean_title).await.unwrap_or_default();
+        pick_best_record(alt, clean_title, clean_artist, duration_secs).map(build_payload_from_record)
+    }
+
+    async fn fetch_amll_or_netease(
+        &self,
+        clean_title: &str,
+        clean_artist: &str,
+        duration_secs: Option<u64>,
+    ) -> Option<LyricsPayload> {
+        if clean_title.is_empty() {
+            return None;
+        }
+        let q = format!("{} {}", clean_title, clean_artist).trim().to_string();
+        let search_resp = self
+            .http
+            .get("https://music.163.com/api/cloudsearch/pc")
+            .header("User-Agent", BROWSER_UA)
+            .header("Referer", "https://music.163.com/")
+            .timeout(std::time::Duration::from_secs(6))
+            .query(&[("s", q.as_str()), ("type", "1"), ("limit", "10")])
+            .send()
+            .await
+            .ok()?;
+        let parsed: NcmSearchResp = search_resp.json().await.ok()?;
+        let songs = parsed.result?.songs;
+        let who = clean_artist.to_ascii_lowercase();
+        let hit = songs.into_iter().find(|s| {
+            let dur_ok = match duration_secs {
+                Some(d) if d > 0 => ((s.dt as f64 / 1000.0) - d as f64).abs() <= 4.0,
+                _ => true,
+            };
+            let artist_ok = who.is_empty()
+                || s.ar.iter().any(|a| {
+                    let an = a.name.to_ascii_lowercase();
+                    an.len() > 1 && (who.contains(&an) || an.contains(&who))
+                });
+            dur_ok && artist_ok && same_song_name(&s.name, clean_title)
+        })?;
+
+        let matched_artist = hit
+            .ar
+            .iter()
+            .map(|a| a.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let matched_dur = Some(hit.dt as f64 / 1000.0);
+
+        // 1. Open, hand-made AMLL TTML DB (cap 1 MB, must be genuinely word-by-word)
+        let amll_url = format!(
+            "https://raw.githubusercontent.com/amll-dev/amll-ttml-db/refs/heads/main/ncm-lyrics/{}.ttml",
+            hit.id
+        );
+        if let Ok(resp) = self
+            .http
+            .get(&amll_url)
+            .header("User-Agent", BROWSER_UA)
+            .timeout(std::time::Duration::from_secs(5))
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(bytes) = resp.bytes().await {
+                    if bytes.len() <= 1_000_000 {
+                        if let Ok(xml) = std::str::from_utf8(&bytes) {
+                            let lines = parse_ttml(xml);
+                            let word_timed_lines =
+                                lines.iter().filter(|l| l.words.iter().filter(|w| w.exact).count() > 1).count();
+                            if !lines.is_empty() && word_timed_lines * 2 >= lines.len() {
+                                return Some(LyricsPayload {
+                                    mode: LyricsSyncMode::WordSynced,
+                                    source: "amll (ttml)".to_string(),
+                                    matched_title: Some(hit.name),
+                                    matched_artist: Some(matched_artist),
+                                    matched_duration_secs: matched_dur,
+                                    lines,
+                                    plain_text: None,
+                                    has_exact_word_sync: true,
+                                    cached: false,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. NetEase YRC exact word timing, or LRC fallback
+        let lyr_url = format!(
+            "https://music.163.com/api/song/lyric/v1?id={}&lv=0&yv=0",
+            hit.id
+        );
+        let lyr_resp = self
+            .http
+            .get(&lyr_url)
+            .header("User-Agent", BROWSER_UA)
+            .header("Referer", "https://music.163.com/")
+            .timeout(std::time::Duration::from_secs(5))
+            .send()
+            .await
+            .ok()?;
+        let body: NcmLyricResp = lyr_resp.json().await.ok()?;
+
+        if let Some(yrc) = body.yrc.and_then(|y| y.lyric).filter(|s| !s.trim().is_empty()) {
+            let mut lines = parse_yrc(&yrc);
+            if !lines.is_empty() {
+                assign_overlap_lanes(&mut lines);
+                return Some(LyricsPayload {
+                    mode: LyricsSyncMode::WordSynced,
+                    source: "netease (yrc)".to_string(),
+                    matched_title: Some(hit.name),
+                    matched_artist: Some(matched_artist),
+                    matched_duration_secs: matched_dur,
+                    lines,
+                    plain_text: None,
+                    has_exact_word_sync: true,
+                    cached: false,
+                });
+            }
+        }
+
+        if let Some(lrc_raw) = body.lrc.and_then(|l| l.lyric).filter(|s| !s.trim().is_empty()) {
+            if !lrc_raw.contains("纯音乐") {
+                static CREDIT_RE: OnceLock<Regex> = OnceLock::new();
+                let credit_re = CREDIT_RE.get_or_init(|| {
+                    Regex::new(r"(?i)^\s*(\[[^\]]*\])*\s*(作词|作曲|编曲|制作人?|混音|母带|和声|吉他|贝斯|鼓|弦乐|lyricist|composer|producer|arranger|mix(ing)?|master(ing)?|lyrics|music|written by)\s*[:：]").unwrap()
+                });
+                let cleaned: String = lrc_raw
+                    .lines()
+                    .filter(|l| !credit_re.is_match(l))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let mut lines = parse_lrc(&cleaned, matched_dur);
+                if !lines.is_empty() {
+                    assign_overlap_lanes(&mut lines);
+                    return Some(LyricsPayload {
+                        mode: LyricsSyncMode::LineSynced,
+                        source: "netease (lrc)".to_string(),
+                        matched_title: Some(hit.name),
+                        matched_artist: Some(matched_artist),
+                        matched_duration_secs: matched_dur,
+                        lines,
+                        plain_text: None,
+                        has_exact_word_sync: false,
+                        cached: false,
+                    });
+                }
+            }
+        }
+        None
     }
 
     async fn try_get_exact(
@@ -798,6 +1013,74 @@ fn unescape_xml(raw: &str) -> String {
         .replace("&apos;", "'")
 }
 
+fn normalize_song_key(s: &str) -> String {
+    static PAREN_RE: OnceLock<Regex> = OnceLock::new();
+    let paren_re = PAREN_RE.get_or_init(|| Regex::new(r"\s*[\(\[].*?[\)\]]").unwrap());
+    paren_re
+        .replace_all(&s.to_ascii_lowercase(), "")
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect()
+}
+
+fn same_song_name(a: &str, b: &str) -> bool {
+    let ka = normalize_song_key(a);
+    let kb = normalize_song_key(b);
+    !ka.is_empty() && !kb.is_empty() && (ka.starts_with(&kb) || kb.starts_with(&ka))
+}
+
+/// Parses NetEase YRC word-synced lyrics: `[lineStart,lineDur](wordStart,wordDur,0)word...`
+pub fn parse_yrc(yrc: &str) -> Vec<LyricLine> {
+    static LINE_RE: OnceLock<Regex> = OnceLock::new();
+    static WORD_RE: OnceLock<Regex> = OnceLock::new();
+    let line_re = LINE_RE.get_or_init(|| Regex::new(r"^\[(\d+),(\d+)\](.*)$").unwrap());
+    let word_re = WORD_RE.get_or_init(|| Regex::new(r"\((\d+),(\d+),\d+\)([^\(]*)").unwrap());
+
+    let mut lines = Vec::new();
+    for raw in yrc.lines() {
+        let row = raw.trim();
+        let Some(caps) = line_re.captures(row) else {
+            continue;
+        };
+        let line_start: u64 = caps[1].parse().unwrap_or(0);
+        let line_dur: u64 = caps[2].parse().unwrap_or(0);
+        let body = &caps[3];
+
+        let mut words = Vec::new();
+        for wc in word_re.captures_iter(body) {
+            let ws: u64 = wc[1].parse().unwrap_or(line_start);
+            let wd: u64 = wc[2].parse().unwrap_or(120);
+            let txt = wc[3].to_string();
+            if !txt.is_empty() {
+                words.push(LyricWord {
+                    text: txt,
+                    start_ms: ws,
+                    end_ms: ws + wd.max(30),
+                    exact: true,
+                });
+            }
+        }
+        if words.is_empty() {
+            continue;
+        }
+        let full_text: String = words.iter().map(|w| w.text.as_str()).collect();
+        let cleaned = full_text.trim().to_string();
+        if cleaned.is_empty() || cleaned.contains("作词") || cleaned.contains("作曲") {
+            continue;
+        }
+        let line_end = line_start + line_dur.max(words.last().map(|w| w.end_ms.saturating_sub(line_start)).unwrap_or(1500));
+        lines.push(LyricLine {
+            text: cleaned,
+            start_ms: Some(line_start),
+            end_ms: Some(line_end),
+            words,
+            lane: 0,
+        });
+    }
+    lines.sort_by_key(|l| l.start_ms.unwrap_or(0));
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -883,5 +1166,18 @@ plain: |
         assert_eq!(lines[0].words.len(), 3);
         assert!(lines[0].words[0].exact);
         assert_eq!(lines[0].words[2].text, "into & song");
+    }
+
+    #[test]
+    fn parses_yrc_word_sync() {
+        let yrc = "[1200,2400](1200,400,0)Hold (1600,300,0)on (1900,800,0)tight\n[4000,1500](4000,500,0)Tonight";
+        let lines = parse_yrc(yrc);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].words.len(), 3);
+        assert!(lines[0].words[0].exact);
+        assert_eq!(lines[0].words[0].start_ms, 1200);
+        assert_eq!(lines[0].words[0].end_ms, 1600);
+        assert_eq!(lines[0].text, "Hold on tight");
+        assert_eq!(lines[1].start_ms, Some(4000));
     }
 }

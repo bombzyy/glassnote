@@ -130,6 +130,8 @@ pub struct ResolvedStream {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bitrate_kbps: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loudness_db: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at_epoch_secs: Option<u64>,
 }
 
@@ -264,6 +266,33 @@ pub struct UserPreferences {
     pub night_mode: bool,
     #[serde(default)]
     pub spatial_360: bool,
+    /// Full-viewport #viz beat ring style ("Wave" | "Silk" | "Aura" | "Petals" | "Liquid" | "Nova" | "Vortex" | "Flame")
+    #[serde(default = "default_beat_style")]
+    pub beat_style: String,
+    /// Screen-edge reactive glow style ("Wave" | "Bars" | "Mirror" | "Soft")
+    #[serde(default = "default_edge_style")]
+    pub edge_style: String,
+    /// Shader render resolution scale ("Low" | "Medium" | "High" | "Ultra")
+    #[serde(default = "default_shader_quality")]
+    pub shader_quality: String,
+    /// Dramatic cut-style Extreme lyrics mode
+    #[serde(default)]
+    pub extreme_lyrics: bool,
+    /// Smooth DJ crossfade duration between tracks in seconds (0 = off, up to 12)
+    #[serde(default)]
+    pub crossfade_secs: u32,
+    /// Auto-level tracks using YouTube loudnessDb metadata
+    #[serde(default = "default_true")]
+    pub normalize_volume: bool,
+    /// Show top #folders horizontal strip on the Home stage
+    #[serde(default)]
+    pub show_home_folders: bool,
+    /// Recently searched queries persisted locally
+    #[serde(default)]
+    pub recent_searches: Vec<String>,
+    /// Show dual-channel stereo oscilloscope ribbon overlay
+    #[serde(default)]
+    pub oscilloscope: bool,
 }
 
 fn default_typography_mode() -> String {
@@ -292,6 +321,18 @@ fn default_timeline() -> String {
 
 fn default_spatial_mode() -> String {
     "off".to_string()
+}
+
+fn default_beat_style() -> String {
+    "Wave".to_string()
+}
+
+fn default_edge_style() -> String {
+    "Wave".to_string()
+}
+
+fn default_shader_quality() -> String {
+    "High".to_string()
 }
 
 fn default_glass_blur() -> u32 {
@@ -343,6 +384,15 @@ impl Default for UserPreferences {
             clarity: false,
             night_mode: false,
             spatial_360: false,
+            beat_style: default_beat_style(),
+            edge_style: default_edge_style(),
+            shader_quality: default_shader_quality(),
+            extreme_lyrics: false,
+            crossfade_secs: 0,
+            normalize_volume: true,
+            show_home_folders: false,
+            recent_searches: Vec::new(),
+            oscilloscope: false,
         }
     }
 }

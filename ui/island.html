@@ -1,54 +1,119 @@
 <!doctype html>
+<!-- Glassnote Dynamic Island v2.0 - Based on NetherFlow by Volodya.rua (GNU GPL v3 only) -->
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Glassnote Island</title>
 <style>
-  :root { --a: #ff4a1c; --b: #ffb21e; --kick: 0; }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #fff; user-select: none; }
-  .isl {
-    position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
-    width: 240px; height: 38px; border-radius: 999px;
-    background: rgba(5, 6, 9, 0.94); border: 1px solid rgba(255,255,255,0.14);
-    box-shadow: 0 0 calc(8px + var(--kick) * 14px) rgba(255, 74, 28, calc(0.24 + var(--kick) * 0.4)), 0 8px 24px rgba(0,0,0,0.55);
-    display: flex; align-items: center; gap: 10px; padding: 0 12px 0 8px;
-    transition: width 0.42s cubic-bezier(.32,1.22,.42,1), height 0.42s cubic-bezier(.32,1.22,.42,1), border-radius 0.42s ease;
-    cursor: pointer;
-  }
-  .isl:hover, .isl.open { width: 348px; height: 78px; border-radius: 26px; padding: 12px 16px; }
-  .art { width: 24px; height: 24px; border-radius: 6px; background: #1d2028 center/cover; flex-shrink: 0; transition: width 0.3s, height 0.3s; }
-  .isl:hover .art, .isl.open .art { width: 48px; height: 48px; border-radius: 12px; }
-  .meta { min-width: 0; flex: 1; }
-  .t { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .a { font-size: 10.5px; color: rgba(255,255,255,0.58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: none; }
-  .isl:hover .a, .isl.open .a { display: block; }
-  .bars { display: flex; align-items: center; gap: 2px; height: 14px; }
-  .bars i { width: 2px; height: 4px; border-radius: 2px; background: var(--a); animation: eq 0.9s ease-in-out infinite alternate; }
-  .bars i:nth-child(2) { animation-delay: .12s; } .bars i:nth-child(3) { animation-delay: .28s; } .bars i:nth-child(4) { animation-delay: .4s; }
-  .bars i:nth-child(5) { animation-delay: .2s; } .bars i:nth-child(6) { animation-delay: .35s; } .bars i:nth-child(7) { animation-delay: .05s; }
-  @keyframes eq { from { height: 3px; } to { height: 14px; } }
-  .ctl { display: none; gap: 6px; align-items: center; }
-  .isl:hover .ctl, .isl.open .ctl { display: flex; }
-  .isl:hover .bars, .isl.open .bars { display: none; }
-  .btn { width: 28px; height: 28px; border-radius: 50%; background: rgba(255,255,255,0.1); color: #fff; border: 0; cursor: pointer; font-size: 12px; }
-  .btn.play { background: var(--a); color: #0b0503; font-weight: 800; }
+:root { --a: #ff4a1c; --b: #ffb21e; --kick: 0; --ui: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; --dim: #8e8e93; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; -webkit-user-select: none; }
+body { font: 400 13px/1.25 var(--ui); color: #fff; -webkit-font-smoothing: antialiased; display: flex; justify-content: center; padding-top: 8px; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.isl {
+  position: relative; width: 256px; height: 42px; border-radius: 21px; background: rgba(5,6,10,.96); overflow: hidden;
+  border: 1px solid rgba(255,255,255,.16);
+  box-shadow: 0 0 calc(8px + var(--kick) * 14px) color-mix(in srgb, var(--a) calc(28% + var(--kick) * 44%), transparent), 0 8px 24px rgba(0,0,0,.6);
+  transition: width .42s cubic-bezier(.32,1.22,.42,1), height .42s cubic-bezier(.32,1.22,.42,1), border-radius .42s cubic-bezier(.32,1.22,.42,1);
+}
+.isl:hover, body.open .isl { width: 392px; height: 146px; border-radius: 26px; }
+.pill { position: absolute; inset: 0; display: flex; align-items: center; gap: 10px; padding: 0 14px 0 9px; transition: opacity .18s; }
+.isl:hover .pill, body.open .pill { opacity: 0; pointer-events: none; }
+.art1 { flex: none; width: 24px; height: 24px; border-radius: 7px; background: #1c1c1e center/cover; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+.names-mini { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.names-mini b { font-weight: 600; font-size: 12.5px; }
+.names-mini small { color: var(--dim); margin-left: 5px; font-size: 11.5px; }
+.bars { flex: none; display: flex; align-items: center; gap: 2px; height: 16px; }
+.bars i { width: 2.5px; height: 100%; border-radius: 2px; background: var(--a); transform: scaleY(.22); transition: transform .12s; }
+body.playing .bars i { animation: wave .75s ease-in-out infinite alternate; }
+body.playing .bars i:nth-child(2) { animation-delay: .12s; }
+body.playing .bars i:nth-child(3) { animation-delay: .24s; }
+body.playing .bars i:nth-child(4) { animation-delay: .36s; }
+body.playing .bars i:nth-child(5) { animation-delay: .48s; }
+body.playing .bars i:nth-child(6) { animation-delay: .18s; }
+body.playing .bars i:nth-child(7) { animation-delay: .3s; }
+@keyframes wave { from { transform: scaleY(.22); } to { transform: scaleY(.95); } }
+
+.panel {
+  position: absolute; inset: 0; display: grid; grid-template-rows: auto auto auto; gap: 10px; padding: 14px 18px;
+  opacity: 0; pointer-events: none; transition: opacity .22s .1s;
+}
+.isl:hover .panel, body.open .panel { opacity: 1; pointer-events: auto; }
+.top { display: grid; grid-template-columns: 48px minmax(0,1fr) auto; gap: 11px; align-items: center; }
+.art2 { width: 48px; height: 48px; border-radius: 11px; background: #1c1c1e center/cover; box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); }
+.names { min-width: 0; }
+.names b, .names small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.names b { font-size: 14px; font-weight: 600; }
+.names small { font-size: 12px; color: var(--dim); margin-top: 2px; }
+.prog { display: grid; grid-template-columns: 34px 1fr 34px; gap: 8px; align-items: center; font-size: 10.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.bar { height: 4px; border-radius: 99px; background: rgba(255,255,255,.2); overflow: hidden; }
+.bar b { display: block; height: 100%; width: 0%; background: var(--a); }
+.ctl { display: flex; justify-content: space-between; align-items: center; padding: 0 4px; }
+.c { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; transition: background .15s; }
+.c:hover { background: rgba(255,255,255,.14); }
+.c.main { background: #fff; color: #05060a; width: 36px; height: 36px; }
+.c.like.on { color: var(--a); }
+.back-app { font-size: 11px; color: var(--dim); }
+.back-app:hover { color: #fff; }
 </style>
 </head>
 <body>
-  <div class="isl" id="isl">
-    <div class="art" id="art"></div>
-    <div class="meta">
-      <div class="t" id="title">Glassnote</div>
-      <div class="a" id="artist">Ready to play</div>
+<div class="isl" id="isl" data-tauri-drag-region>
+  <div class="pill" data-tauri-drag-region>
+    <i id="art1" class="art1"></i>
+    <span class="names-mini"><b id="miniTitle">Glassnote</b><small id="miniArtist">Paused</small></span>
+    <span class="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+  </div>
+  <div class="panel">
+    <div class="top">
+      <i id="art2" class="art2"></i>
+      <div class="names"><b id="ttl">Glassnote</b><small id="artist">Paused</small></div>
+      <span class="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
     </div>
-    <div class="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="prog"><span id="cur">0:00</span><div class="bar"><b id="fill"></b></div><span id="dur">0:00</span></div>
     <div class="ctl">
-      <button class="btn" id="prev">⏮</button>
-      <button class="btn play" id="play">▶</button>
-      <button class="btn" id="next">⏭</button>
+      <button class="c like" id="btnLike" title="Like">♥</button>
+      <button class="c" id="btnPrev" title="Previous">⏮</button>
+      <button class="c main" id="btnPlay" title="Play / Pause">▶</button>
+      <button class="c" id="btnNext" title="Next">⏭</button>
+      <button class="back-app" id="btnExpand">Glassnote ↗</button>
     </div>
   </div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (s) => `${Math.floor((s || 0) / 60)}:${String(Math.floor((s || 0) % 60)).padStart(2, "0")}`;
+function send(cmd) {
+  try { window.__TAURI__?.event?.emit("glassnote-island-cmd", cmd); } catch {}
+}
+$("btnPlay").onclick = () => send("toggle");
+$("btnNext").onclick = () => send("next");
+$("btnPrev").onclick = () => send("prev");
+$("btnLike").onclick = () => send("like");
+$("btnExpand").onclick = () => send("expand");
+
+if (window.__TAURI__?.event?.listen) {
+  window.__TAURI__.event.listen("glassnote-state", (ev) => {
+    const s = ev.payload || {};
+    $("miniTitle").textContent = s.title || "Glassnote";
+    $("miniArtist").textContent = s.artist || "";
+    $("ttl").textContent = s.title || "Glassnote";
+    $("artist").textContent = s.artist || "";
+    if (s.art) {
+      $("art1").style.backgroundImage = `url("${s.art}")`;
+      $("art2").style.backgroundImage = `url("${s.art}")`;
+    }
+    if (s.accent) document.documentElement.style.setProperty("--a", s.accent);
+    document.documentElement.style.setProperty("--kick", String(Number(s.bass || 0).toFixed(3)));
+    document.body.classList.toggle("playing", Boolean(s.playing));
+    $("btnPlay").textContent = s.playing ? "❚❚" : "▶";
+    $("btnLike").classList.toggle("on", Boolean(s.liked));
+    $("cur").textContent = fmt(s.cur);
+    $("dur").textContent = fmt(s.dur);
+    $("fill").style.width = s.dur > 0 ? `${Math.min(100, (s.cur / s.dur) * 100)}%` : "0%";
+  }).catch(() => {});
+}
+</script>
 </body>
 </html>

@@ -259,6 +259,7 @@ impl AudiusClient {
             direct_url: url.to_string(),
             mime_type: Some("audio/mpeg".to_string()),
             bitrate_kbps: Some(320),
+            loudness_db: None,
             expires_at_epoch_secs: None,
         })
     }

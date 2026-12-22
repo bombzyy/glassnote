@@ -161,13 +161,25 @@ async fn record_listening_seconds(
 }
 
 #[tauri::command]
-fn toggle_island_mode(window: WebviewWindow, enabled: bool) -> Result<(), String> {
-    use tauri::LogicalSize;
-    let _ = window.set_always_on_top(enabled);
-    if enabled {
-        let _ = window.set_size(LogicalSize::new(420.0, 92.0));
-    } else {
-        let _ = window.set_size(LogicalSize::new(1240.0, 800.0));
+fn toggle_island_mode(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    if let Some(island) = app.get_webview_window("island") {
+        if enabled {
+            let _ = island.set_always_on_top(true);
+            let _ = island.show();
+            let _ = island.set_focus();
+        } else {
+            let _ = island.hide();
+        }
+        return Ok(());
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        use tauri::LogicalSize;
+        let _ = window.set_always_on_top(enabled);
+        if enabled {
+            let _ = window.set_size(LogicalSize::new(420.0, 92.0));
+        } else {
+            let _ = window.set_size(LogicalSize::new(1240.0, 800.0));
+        }
     }
     Ok(())
 }

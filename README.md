@@ -1,24 +1,20 @@
-# Glassnote v1.0 (Rust Edition)
+# Glassnote v2.0 (Rust Edition)
 
-A free, **GPL-3.0** Rust music player recreating the full **NetherFlow** cinematic interface, visual/audio depth, and UX — powered natively by **Rust** (`glassnote-core` + `glassnote-server` + **Tauri v2**), streaming directly from **Audius (320 kbps)**, **YouTube (`yt-dlp` / Piped)**, and **Apple iTunes Search API**, with **LRCLIB / Lyricsfile / TTML** word-synced lyrics.
+A free, **GPL-3.0** Rust music player built for exact **NetherFlow** visual/optical parity plus native Rust innovations — powered by **Rust** (`glassnote-core` + `glassnote-server` + **Tauri v2**), streaming directly from **YouTube** (zero-setup pure-Rust **Innertube** `VISIONOS` / `ANDROID_VR`, with `yt-dlp` and Piped fallbacks), **Audius (320 kbps)**, and **Apple iTunes Search API**, with **AMLL TTML DB + NetEase YRC + LRCLIB (Lyricsfile YAML / LRC)** word-synced lyrics.
 
 > **Attribution:** Based on NetherFlow by Volodya.rua — https://github.com/volodya-rua/NetherFlow (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)). Glassnote uses its own name and icon.
 
-## Full Feature Parity
+## What's New in v2.0
 
-- **Exact 3-Row Cinema Frame (No Sidebar)**
-  - Frameless header: `← Home`, Brand (`About / Credits`), **`Mood Ember ▾`** pill (`M` cycles all 60 moods), Search (`/`), Library & Explore (`L`), Settings (`S`), Equalizer (`E`), Dynamic Island (`Ctrl+Alt+I`), Fullscreen (`F`).
-  - Idle Home Deck: Quick collection folders, monumental **`TURN SILENCE` / *`into song`*** editorial poster hero, `Search any song ⟶` CTA, `Now playing` return chip, and Recently Played strip.
-  - **Spinning Vinyl Cover Stage** ↔ **Full-Viewport Lyrics Stage** (toggle by clicking the dock cover thumbnail!).
-  - Bottom Dock: Full-width **12-style animated canvas scrubber** (`Spectrum`, `Aurora`, `Prism`, `Constellation`, `Fuse`, `Skyline`, `Liquid`, `Chapters`, `Vinyl`, `Pulse`, `Ribbon`, `Ruler`) + **A–B Loop repeat bar**, **92px spinning circular badge Play button** with pulsing album-art core, `−10s`, `Prev`, `Next`, `+10s`, `Shuffle`, `Repeat (off/all/1)`, `Like`, **Sing/Karaoke mic** (`#singBar` live Voice slider), `Queue (Q)`, `More (…)`, inline **`− sync 0.00 +`** (`[`/`]`), and `0–200%` Volume/Boost slider.
-- **60 Color Moods** (`Ember`, `Acid`, `Ultra`, `Glacier`, `Venom`, `Bone`, `Midnight Drive`, ... `Velvet`)
-- **36 Procedural WebGL GLSL Shaders + Glass Caustics + Gradient + Cover** (`Smoke`, `Aurora`, `Liquid`, `Lava`, `Rings`, `Nebula`, `Prism`, `Silk`, `Mesh`, `Fireflies`, `Black Hole`, `Tunnel`, `Storm`, `Kaleido`, `Gyroid`, `Mandala`, `Fractal`, `Julia`, `Crystal`, `Cosmos`, `Galaxy`, `Plasma`, `Ribbons`, `Synapse`, `Halo`, `Bloom`, `Hyperbolic`, `Apollonian`, `Newton`, `Coral`, `Mandelbrot`, `Vortex`, `Deep Field`, `Ridges`, `Rosette`, `Moiré`)
-- **27 Kinetic Lyrics Animations** (`Classic`, `Tower`, `Lens`, `Pop`, `Drift`, `Wall`, `Fisheye`, `Fisheye Emoji`, `Emoji Stack`, `Wave`, `Spiral`, `Shatter`, `Fireworks`, `Swarm`, `Black Hole`, `Cylinder`, `Globe`, `Helix`, `DNA`, `Tornado`, `Knot`, `Möbius`, `Ribbon`, `Orbit`, `Atom`, `Tunnel`, `Cube`) + emoji matching + vertical `#map` song sections rail!
-- **32 Font Pairs** (`Poster`, `Vogue`, `Neon`, `Arcade`, `Vinyl`, `Glitch`, `Graffiti`, `Cyber`, `Wide`, `Stencil`, `Bubble`, `Melt`, `Gothic`, `Voxel`, `Hype`, `Glaze`, `Foil`, `Groove`, `Epic`, `Disco`, `Deco`, `Haunt`, `Rodeo`, `Waltz`, `Brush`, `Bounce`, `Varsity`, `Marquee`, `Gummy`, `Boom`, `Letter`, `Laser`)
-- **7 App Skins**: `Default`, `Glass` (refractive glass + caustics), `Ink Paper`, `Obsidian`, `Neon City`, `Velvet`, `Tactical`
-- **Interactive Draggable 10-Point SVG Bezier Curve Equalizer** + 10 presets + **Boost (`100%–300%`)** + **Sing / Karaoke Vocal Cut** + **360° Space** (`Off`/`Around`/`Wide`/`Hall`/`Orbit`) + **Clarity**, **Night Mode**, **Crossfeed**
-- **Full-Glass Search Dialog** with live autocomplete suggestions (`/api/suggest`), **Top Result card beside first 4 songs**, and source filters (`All`, `Audius 320k`, `YouTube`)
-- **Full-Glass Library & Explore Dialog** (`Explore`, `Liked`, `History`, `Playlists`, `Stats`), **Autoplay & Song Radio (`/api/radio`)**, **Drive Mode**, **Shareable Story Card PNG generator**, and **Dynamic Island** (`ui/island.html` + `Ctrl+Alt+I`).
+- **Zero-`yt-dlp` Pure-Rust YouTube Playback (`youtube.rs`)**: Direct Innertube `visitor_id` + `VISIONOS` (`101`) + `ANDROID_VR` (`28`) stream resolver (Opus `251` / AAC `140`), returning `loudness_db`, auto-level normalization, background next-3-track `/api/prefetch`, and automatic 403 cache invalidation.
+- **AMLL TTML DB + NetEase YRC Word-by-Word Lyrics (`lyrics.rs`)**: Hand-made open AMLL TTML DB first (word-density validated, 1 MB cap), then NetEase YRC exact per-word timing, then LRCLIB Lyricsfile YAML / LRC / plain.
+- **Exact Vertical Home Stage & Liquid Glass Optics (`styles.css`)**: Vertical flex column (`#folders` optional horizontal `112px` strip, left-aligned monumental `.deck` with cursor 3D tilt parallax, italic-serif underline `.cta` with sliding arrow, `#recent` horizontal `112px` album tiles row), multi-layer `--g-edge` bevels, prismatic `--g-fringe`, rotating conic directional rim light (`--la`), luminous **pearl Play core** (switching to grooved vinyl with cover art), zero film grain in Glass mode, and spring-easing anchored popovers.
+- **Full-Viewport `#viz` Beat Ring & Edge Glows (`viz.js`)**: All **8 Beat Ring styles** (`Wave`, `Silk`, `Aura`, `Petals`, `Liquid`, `Nova`, `Vortex`, `Flame`), all **11 Edge Glow styles** (`Wave`, `Bars`, `Neon`, `Glow`, `Frame`, `Dots`, `Aurora`, `Spikes`, `Ripple`, `Rim`, `Trace`), plus optional **Stereo Oscilloscope** ribbon.
+- **Upgraded 36 GLSL Shaders + Quality Scaler (`shaders.js`)**: Distinct procedural geometry per shader including 3D raymarched Gyroid, Apollonian gasket, Newton fractal, Voronoi Crystal, Deep Field warp stars, Glass Caustics with beat ripples, and `Low / Medium / High / Ultra` resolution scaling.
+- **27 Lyric Animations + Particle FX + Extreme Cut Mode (`lyrics.js`)**: Particle bursts for `Shatter`, `Fireworks`, and `Swarm`, refined 3D transforms (`Cylinder`, `Globe`, `Helix`, `DNA`, `Tornado`, `Knot`, `Möbius`, `Orbit`, `Atom`, `Tunnel`, `Cube`), and **Extreme Lyrics Cuts** (`Slam`, `Echo`, `Marker`, `VHS`, `Typewriter`, `Decode`, `Chrome`, `Neon`, `Split-flap`, `Strobe`, `Highlighter`, `Ripple` + kick flash).
+- **Refined 12 Timelines (`timeline.js`)**: Glass-tube `Liquid` meniscus + moving bubbles, `Chapters` section bars, glowing `Fuse` spark, crisp 2x DPR playhead.
+- **DJ Crossfade, Loudness Normalization, Quality Badge & Playlists (`app.js` / `audio-dsp.js`)**: Dual `<audio>` deck A/B crossfade (`0–12s`), live codec/bitrate/dB readout, URL paste link import (`/api/resolve-link`), persisted recent searches, time-of-day Explore mixes, playlist drag-and-drop reorder / search-inside / rename / track removal, and **`Ctrl+K` Command Palette**.
+- **Separate Native Always-On-Top Dynamic Island (`island.html` + `src-tauri/`)**: Independent frameless transparent Island window synced over Tauri events (`Ctrl+Alt+I`), keeping the main window intact behind it.
 
 ## Running Locally
 
@@ -30,5 +26,3 @@ cargo tauri dev
 # Standalone Rust Server (no WebKit libs needed)
 cargo run -p glassnote-server
 ```
-
-Install `yt-dlp` on `PATH` for reliable direct YouTube audio playback.

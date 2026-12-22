@@ -194,6 +194,8 @@ impl LibraryStore {
         prefs.lyric_scale = prefs.lyric_scale.clamp(0.75, 1.5);
         prefs.boost_pct = prefs.boost_pct.clamp(100, 300);
         prefs.vocal_reduce_pct = prefs.vocal_reduce_pct.clamp(0, 100);
+        prefs.crossfade_secs = prefs.crossfade_secs.clamp(0, 12);
+        prefs.recent_searches.truncate(12);
         if prefs.eq_gains.len() != 10 {
             prefs.eq_gains.resize(10, 0.0);
         }
