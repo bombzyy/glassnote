@@ -8,6 +8,7 @@ use glassnote_server::build_api_router;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tauri::{Manager, State, WebviewWindow};
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 struct DesktopState {
     engine: Arc<GlassnoteEngine>,

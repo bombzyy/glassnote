@@ -2,9 +2,9 @@
 
 [package]
 name = "glassnote-desktop"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
-license = "MIT"
+license = "GPL-3.0-only"
 description = "Native Tauri v2 desktop shell for Glassnote with frameless translucent glass vibrancy."
 
 [build-dependencies]
