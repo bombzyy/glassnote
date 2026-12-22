@@ -38,7 +38,7 @@ pub struct GlassnoteEngine {
 impl GlassnoteEngine {
     pub async fn new(library_path: Option<PathBuf>) -> Result<Self, GlassnoteError> {
         let http = Client::builder()
-            .user_agent("Glassnote/3.1.0 (https://github.com/bombzyy/glassnote)")
+            .user_agent("Glassnote/3.1.1 (https://github.com/bombzyy/glassnote)")
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(25))
             .redirect(reqwest::redirect::Policy::limited(6))
@@ -48,7 +48,7 @@ impl GlassnoteEngine {
         // entire response body when a total timeout elapses, cutting songs off mid-play.
         // Instead use connect_timeout + per-read idle timeout + TCP keepalive.
         let stream_http = Client::builder()
-            .user_agent("Glassnote/3.1.0 (https://github.com/bombzyy/glassnote)")
+            .user_agent("Glassnote/3.1.1 (https://github.com/bombzyy/glassnote)")
             .connect_timeout(Duration::from_secs(12))
             .read_timeout(Duration::from_secs(30))
             .tcp_keepalive(Duration::from_secs(30))

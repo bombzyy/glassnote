@@ -22,7 +22,7 @@
 
 Get the latest Windows installer directly from **[GitHub Releases](https://github.com/bombzyy/glassnote/releases/latest)**:
 
-- **`Glassnote_3.1.0_x64-setup.exe`** — single self-contained NSIS installer (no Node.js, Electron, or `yt-dlp` required).
+- **`Glassnote_3.1.1_x64-setup.exe`** — single self-contained NSIS installer (no Node.js, Electron, or `yt-dlp` required).
 - Built-in **verified in-app updater**: checks only `bombzyy/glassnote` GitHub Releases and downloads/launches `*-setup.exe` with live progress.
 
 ## Key Features

@@ -283,7 +283,7 @@ fn main() {
         .vibrancy_mode;
 
     let server_base = spawn_loopback_server(&rt, engine.clone());
-    tracing::info!("Embedded Glassnote v3.1.0 server bound at {}", server_base);
+    tracing::info!("Embedded Glassnote v3.1.1 server bound at {}", server_base);
 
     let main_url: url::Url = format!("{}/", server_base).parse().expect("valid main URL");
     let island_url: url::Url = format!("{}/island.html", server_base)

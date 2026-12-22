@@ -2875,7 +2875,7 @@ body.skin-glass.sing:not(.home) .ab-bar { bottom: calc(100% + 12px + 48px + 8px)
         <button id="cta" class="cta">Search any song <span>⟶</span></button>
         <button id="homeNow" class="home-now" aria-label="Back to the song playing"><i></i><span><small class="lbl">Now playing</small><b></b></span><em>⟶</em></button>
         <p id="hint" class="hint lbl">Press <b>/</b> anytime to search · <b>F</b> for full screen</p>
-        <p class="legal-line lbl">Glassnote v3.1.0 · <button class="inline-link" data-legal="terms">Terms</button> · <button class="inline-link" data-legal="privacy">Privacy</button> · <button class="inline-link" data-legal="licenses">Licenses</button></p>
+        <p class="legal-line lbl">Glassnote v3.1.1 · <button class="inline-link" data-legal="terms">Terms</button> · <button class="inline-link" data-legal="privacy">Privacy</button> · <button class="inline-link" data-legal="licenses">Licenses</button></p>
       </div>
       <section id="recent" class="recent" aria-label="Recently played"></section>
     </div>
@@ -2945,7 +2945,7 @@ body.skin-glass.sing:not(.home) .ab-bar { bottom: calc(100% + 12px + 48px + 8px)
   <div class="acts lbl"><button id="storyClose" class="link">Close</button><button id="storyCopy" class="link">Copy</button><button id="storyImgBtn" class="link">Save picture</button><button id="storyShare" class="pill" hidden>Save video</button></div>
 </dialog>
 <dialog id="consent" class="consent" aria-labelledby="consentTitle">
-  <div class="kicker lbl">Welcome to Glassnote v3.1.0</div>
+  <div class="kicker lbl">Welcome to Glassnote v3.1.1</div>
   <h2 id="consentTitle" tabindex="-1" autofocus>Before you press play</h2>
   <p>Glassnote is a free, open-source desktop music player for personal use. It connects directly from your computer to YouTube, YouTube Music, Audius, public podcasts, and lyrics providers. It doesn't host any music, podcasts, or lyrics, shows no ads, requires no account, and collects no tracking or install-counter telemetry. Your library, playlists, EQ, and settings stay only on your device.</p>
   <p>By continuing you agree to the <button class="inline-link" data-legal="terms">Terms of Use</button> and the <button class="inline-link" data-legal="privacy">Privacy Policy</button>.</p>
@@ -2954,7 +2954,7 @@ body.skin-glass.sing:not(.home) .ab-bar { bottom: calc(100% + 12px + 48px + 8px)
 </dialog>
 
 <dialog id="about" class="about" aria-label="About Glassnote: terms, privacy and licenses">
-  <div class="s-top lbl"><button id="closeAbout" class="link">← Back<kbd>esc</kbd></button><span tabindex="-1" autofocus>Glassnote v3.1.0</span></div>
+  <div class="s-top lbl"><button id="closeAbout" class="link">← Back<kbd>esc</kbd></button><span tabindex="-1" autofocus>Glassnote v3.1.1</span></div>
   <nav class="legal-tabs lbl"><button data-legal="terms">Terms of Use</button><button data-legal="privacy">Privacy</button><button data-legal="licenses">Licenses</button><button id="creditsTab">Credits</button></nav>
   <iframe id="legalFrame" title="Terms, privacy and licenses"></iframe>
   <section id="creditsPane" class="credits" hidden aria-labelledby="creditsTitle">
@@ -4813,7 +4813,9 @@ document.fonts?.ready.then(() => fitHome());
 // (the consent's words in Glass: its first sentence a lead, the rest three paragraphs — the same words, in boxes of their
 // own only while Glass is on: every other theme's paragraph stays one run of text, as it was)
 function gsConsent() {
-  const say = $('countSay'), p = say.closest('p'), split = !!p.querySelector('.c-lead');
+  const say = $('countSay');
+  if (!say) return;
+  const p = say.closest('p'), split = !!p.querySelector('.c-lead');
   if (skin === 'Glass' && !split && p.firstChild.nodeType === 3) {
     const t = p.firstChild.data, cuts = ['for personal use. ', 'block or skip anything. ', 'those choices are yours. '].map(c => t.indexOf(c) + c.length - 1);
     if (cuts.some(c => c < 1)) return; // (the words not as they were: left as one)
@@ -5709,7 +5711,7 @@ function renderTextPanel() {
       ...(car.route?.bt && !car.route.car ? [settingRow(`Is ${car.route.bt} your car?`, ['Yes', 'No'], myCars()[car.route.bt] === true ? 'Yes' : myCars()[car.route.bt] === false ? 'No' : '', v => markCar(car.route.bt, v === 'Yes'),
         'Connected now. Yes: whenever it connects, Glassnote knows it\'s in the car (In the car, above).')] : []),
       settingRow('Start by itself in the car', [car.self ? 'Allowed' : 'Allow'], car.self ? 'Allowed' : '', () => Capacitor.Plugins.Playback.allowSelfStart().catch(() => {}),
-        'When Android Auto connects, or the car asks for a song, Glassnote opens by itself behind what\'s on the phone and plays: no need to open it first. Android allows that only with NetherFlow\'s "Display over other apps" switched on (it never draws over other apps: it\'s how Android lets an app open itself in the background).'),
+        'When Android Auto connects, or the car asks for a song, Glassnote opens by itself behind what\'s on the phone and plays: no need to open it first. Android allows that only with Glassnote\'s "Display over other apps" switched on (it never draws over other apps: it\'s how Android lets an app open itself in the background).'),
       settingRow('Android Auto', ['Its settings'], '', () => Capacitor.Plugins.Playback.carSettings().catch(() => toast('Android Auto isn\'t on this phone')),
         'Glassnote isn\'t from the Play Store, so Android Auto lists it only once you allow that: in Android Auto\'s settings, tap Version 10 times (developer settings), then ⋮ › Developer settings › Unknown sources: on. Then Glassnote is with the car\'s other music apps. It\'s Android Auto\'s own developer setting, so turning it on is your choice.')] : [])];
   if (gsOn()) return gsSettings($('textPanel'), rows);
@@ -11298,7 +11300,7 @@ async function statsCard(S) {
   });
   g.font = `600 30px 'Martian Mono', monospace`; g.fillText('TOP ARTISTS', 84, 1530);
   S.artists.slice(0, 3).forEach(([n], i) => { g.font = `400 64px ${poster}`; g.fillText(cutText(g, `${i + 1}. ${n}`, 900), 84, 1610 + i * 84); });
-  canvasBlob(c, 'image/png').then(blob => blob && shareStory(blob, `netherflow-stats-${statsPeriod}.png`));
+  canvasBlob(c, 'image/png').then(blob => blob && shareStory(blob, `glassnote-stats-${statsPeriod}.png`));
 }
 const cutText = (g, s, w) => { if (g.measureText(s).width <= w) return s; while (s.length > 1 && g.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; };
 // ---------- import a playlist (Library › Import playlist, or its link pasted in the search) ----------
@@ -12018,7 +12020,7 @@ $('qrSave').onclick = () => { // a card to post or send: the name, the code, how
   g.drawImage(code, x0, y0);
   g.font = `500 28px 'Martian Mono', monospace`; g.globalAlpha = .7; g.textAlign = 'center';
   g.fillText('SCAN IT WITH YOUR PHONE CAMERA', W / 2, 1250); g.globalAlpha = 1;
-  canvasBlob(c, 'image/png').then(blob => blob && shareStory(blob, `netherflow-playlist.png`));
+  canvasBlob(c, 'image/png').then(blob => blob && shareStory(blob, `glassnote-playlist.png`));
 };
 // ---------- Listen together: up to 30 people hearing the same song at the same moment, each on their own device ----------
 // One starts a session and shares its code; the others join with it. Each plays the song themselves (from YouTube, as
@@ -14162,7 +14164,7 @@ function qTurn(from, to) {
     for (const e of [r, ...r.querySelectorAll('[title],[aria-label],[placeholder],[alt]')]) if (!off(e.parentNode) || e === r) for (const a of A) { const x = e.getAttribute(a); if (x && has(x) && !e.closest('#about, .consent')) e.setAttribute(a, sw(x)); }
   };
   fix(document.body); if (has(document.title)) document.title = sw(document.title);
-  const a = $('about').querySelector('.s-top span'); if (a) a.textContent = 'Glassnote v3.1.0';
+  const a = $('about').querySelector('.s-top span'); if (a) a.textContent = 'Glassnote v3.1.1';
   return { fix, sw, A, has };
 }
 async function qLook(w) {

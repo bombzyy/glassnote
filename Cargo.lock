@@ -319,7 +319,7 @@ dependencies = [
 
 [[package]]
 name = "glassnote-core"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -339,7 +339,7 @@ dependencies = [
 
 [[package]]
 name = "glassnote-server"
-version = "3.1.0"
+version = "3.1.1"
 dependencies = [
  "anyhow",
  "axum",

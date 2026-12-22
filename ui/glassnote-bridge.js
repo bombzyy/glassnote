@@ -1,8 +1,8 @@
-// Glassnote v3.1.0 Tauri v2 native bridge.
+// Glassnote v3.1.1 Tauri v2 native bridge.
 // Handles native window controls, lazy Dynamic Island IPC, and verified in-app
 // setup.exe updates exclusively from github.com/bombzyy/glassnote.
 (function () {
-  const APP_VERSION = "3.1.0";
+  const APP_VERSION = "3.1.1";
   const RELEASE_API = "https://api.github.com/repos/bombzyy/glassnote/releases/latest";
   const ALLOWED_ASSET_PREFIX = "https://github.com/bombzyy/glassnote/releases/download/";
 
