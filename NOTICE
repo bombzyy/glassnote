@@ -13,12 +13,5 @@ Modifications & original components:
 - Glassnote branding, logo, Terms of Use, Privacy Policy, and release pipeline.
 - Removed all external relay and install-counter telemetry endpoints.
 
--------------------------------------------------------------------------------------
-Upstream Attribution (GPL-3.0 Section 7)
--------------------------------------------------------------------------------------
-Includes UI and frontend helper modules originally adapted from:
-  NetherFlow by Volodya.rua - https://github.com/volodya-rua/NetherFlow
-  Copyright (C) 2026 Volodya.rua
-
 Third-party licenses for bundled fonts/ (OFL 1.1 / Apache 2.0), emoji/
 (Microsoft Fluent Emoji, MIT), and libraries are preserved verbatim in ui/licenses/.
