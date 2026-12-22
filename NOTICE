@@ -1,34 +1,24 @@
-Glassnote (Rust Edition)
+Glassnote
 Copyright (C) 2026 Glassnote contributors
 
-Modified version based on:
+Glassnote is free software licensed under the GNU General Public License,
+version 3 only (see LICENSE for the full text).
+
+Modifications & original components:
+- Pure-Rust backend (`glassnote-core`, `glassnote-server`) including timeout-free
+  streaming proxy, client rotation, 2 MB byte-range chunking, inline 256 KB head
+  cache, verified bombzyy/glassnote setup.exe updater, and embedded asset server.
+- Native Tauri v2 Windows shell (`src-tauri`) with lazy Dynamic Island and
+  throttled OS-focus IPC.
+- Glassnote branding, logo, Terms of Use, Privacy Policy, and release pipeline.
+- Removed all external relay and install-counter telemetry endpoints.
+
+-------------------------------------------------------------------------------------
+Upstream Attribution (GPL-3.0 Section 7)
+-------------------------------------------------------------------------------------
+Includes UI and frontend helper modules originally adapted from:
   NetherFlow by Volodya.rua - https://github.com/volodya-rua/NetherFlow
   Copyright (C) 2026 Volodya.rua
 
-Glassnote is free software: you can redistribute it and/or modify it under the
-terms of the GNU General Public License, version 3 only, as published by the
-Free Software Foundation, together with the original Section 7 additional terms
-below (see LICENSE for the full GPL-3.0 text).
-
-Modifications in Glassnote v3.0:
-- Complete pure-Rust backend (glassnote-core + glassnote-server + Tauri v2)
-  replacing Node.js/Electron (`server.js`, `main.js`, `preload.js`, `lib.js`,
-  `flowstream.js`, `endverse.js`, `bridgethemusic.js`).
-- Rebranded under its own name ("Glassnote") and its own logo/icon.
-- Disabled external NetherFlow relay and install-counter telemetry endpoints.
-- Added standalone embedded single-binary asset serving (fonts, emoji, licenses).
-
--------------------------------------------------------------------------------------
-Original NetherFlow Additional Terms (GPL-3.0 Section 7)
--------------------------------------------------------------------------------------
-
-1. Author credit (section 7(b)):
-       NetherFlow by Volodya.rua - https://github.com/volodya-rua/NetherFlow
-2. Distinct name and icon/logo (section 7(c)): Glassnote uses its own name and
-   its own icon/logo and does not claim to be NetherFlow or endorsed by Volodya.rua.
-3. No endorsement (section 7(d)).
-4. No trademark rights (section 7(e)).
-
 Third-party licenses for bundled fonts/ (OFL 1.1 / Apache 2.0), emoji/
-(Microsoft Fluent Emoji, MIT), and jsqr.js (Apache 2.0) are preserved verbatim
-inside ui/licenses/.
+(Microsoft Fluent Emoji, MIT), and libraries are preserved verbatim in ui/licenses/.

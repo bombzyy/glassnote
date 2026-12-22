@@ -1,8 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use glassnote_core::GlassnoteEngine;
+use glassnote_core::{download_verified_setup, GlassnoteEngine};
 use glassnote_server::build_embedded_router;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -12,6 +13,71 @@ struct IslandRuntime {
     last_visible: Option<bool>,
     last_size: Option<(u32, u32)>,
     moving: bool,
+}
+
+struct UpdaterState {
+    engine: Arc<GlassnoteEngine>,
+    downloaded_setup: Mutex<Option<PathBuf>>,
+}
+
+#[tauri::command]
+async fn download_glassnote_update(
+    app: AppHandle,
+    updater: State<'_, UpdaterState>,
+    download_url: String,
+    file_name: String,
+) -> Result<String, String> {
+    let dest_dir = std::env::temp_dir().join("glassnote-update");
+    let app_for_progress = app.clone();
+    let path = download_verified_setup(
+        &updater.engine.stream_http,
+        &download_url,
+        &file_name,
+        &dest_dir,
+        move |frac| {
+            let _ = app_for_progress.emit("glassnote-update-progress", frac);
+        },
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let display = path.to_string_lossy().to_string();
+    *updater
+        .downloaded_setup
+        .lock()
+        .map_err(|_| "updater state poisoned".to_string())? = Some(path);
+    Ok(display)
+}
+
+#[tauri::command]
+fn launch_glassnote_update(
+    app: AppHandle,
+    updater: State<'_, UpdaterState>,
+) -> Result<(), String> {
+    let path = updater
+        .downloaded_setup
+        .lock()
+        .map_err(|_| "updater state poisoned".to_string())?
+        .clone()
+        .ok_or_else(|| "no downloaded setup installer ready".to_string())?;
+
+    if !path.is_file() {
+        return Err("downloaded setup installer is missing".to_string());
+    }
+    let name_ok = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase().ends_with("-setup.exe"))
+        .unwrap_or(false);
+    if !name_ok {
+        return Err("invalid installer target".to_string());
+    }
+
+    std::process::Command::new(&path)
+        .spawn()
+        .map_err(|e| format!("failed to launch installer: {}", e))?;
+    app.exit(0);
+    Ok(())
 }
 
 fn ensure_island_window(app: &AppHandle, url: &url::Url) -> Option<WebviewWindow> {
@@ -171,10 +237,6 @@ fn apply_platform_vibrancy(window: &WebviewWindow, mode: &str) {
     }
 }
 
-// On Windows 11 WebView2, pairing transparent(true) + Mica/Acrylic with a full-screen
-// opaque WebGL shader and CSS backdrop-filter stalls DWM composition and causes
-// "Not Responding" ghost frames on hybrid-GPU laptops. Glassnote's built-in shaders
-// and Glass skin already render their own crisp GPU glass inside the opaque window.
 #[cfg(not(target_os = "macos"))]
 fn apply_platform_vibrancy(_window: &WebviewWindow, _mode: &str) {}
 
@@ -220,9 +282,8 @@ fn main() {
         .preferences
         .vibrancy_mode;
 
-    // Keep the runtime alive on its worker threads without entering its context on the GUI thread.
-    let server_base = spawn_loopback_server(&rt, engine);
-    tracing::info!("Embedded Glassnote v3.0.1 server bound at {}", server_base);
+    let server_base = spawn_loopback_server(&rt, engine.clone());
+    tracing::info!("Embedded Glassnote v3.1.0 server bound at {}", server_base);
 
     let main_url: url::Url = format!("{}/", server_base).parse().expect("valid main URL");
     let island_url: url::Url = format!("{}/island.html", server_base)
@@ -235,9 +296,14 @@ fn main() {
         last_size: None,
         moving: false,
     });
+    let updater_state = UpdaterState {
+        engine,
+        downloaded_setup: Mutex::new(None),
+    };
 
     tauri::Builder::default()
         .manage(island_state)
+        .manage(updater_state)
         .setup(move |app| {
             let main_win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(main_url))
                 .title("Glassnote")
@@ -257,6 +323,8 @@ fn main() {
             resize_island,
             island_place,
             focus_main_window,
+            download_glassnote_update,
+            launch_glassnote_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Glassnote desktop app");

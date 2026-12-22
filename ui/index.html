@@ -2875,7 +2875,7 @@ body.skin-glass.sing:not(.home) .ab-bar { bottom: calc(100% + 12px + 48px + 8px)
         <button id="cta" class="cta">Search any song <span>⟶</span></button>
         <button id="homeNow" class="home-now" aria-label="Back to the song playing"><i></i><span><small class="lbl">Now playing</small><b></b></span><em>⟶</em></button>
         <p id="hint" class="hint lbl">Press <b>/</b> anytime to search · <b>F</b> for full screen</p>
-        <p class="legal-line lbl">Glassnote v3.0.2 (Rust) · Based on NetherFlow by Volodya.rua · <button class="inline-link" data-legal="terms">Terms</button> · <button class="inline-link" data-legal="privacy">Privacy</button> · <button class="inline-link" data-legal="licenses">Licenses</button></p>
+        <p class="legal-line lbl">Glassnote v3.1.0 · <button class="inline-link" data-legal="terms">Terms</button> · <button class="inline-link" data-legal="privacy">Privacy</button> · <button class="inline-link" data-legal="licenses">Licenses</button></p>
       </div>
       <section id="recent" class="recent" aria-label="Recently played"></section>
     </div>
@@ -2945,27 +2945,25 @@ body.skin-glass.sing:not(.home) .ab-bar { bottom: calc(100% + 12px + 48px + 8px)
   <div class="acts lbl"><button id="storyClose" class="link">Close</button><button id="storyCopy" class="link">Copy</button><button id="storyImgBtn" class="link">Save picture</button><button id="storyShare" class="pill" hidden>Save video</button></div>
 </dialog>
 <dialog id="consent" class="consent" aria-labelledby="consentTitle">
-  <div class="kicker lbl">Welcome to Glassnote v3.0.2 · Based on NetherFlow by Volodya.rua</div>
+  <div class="kicker lbl">Welcome to Glassnote v3.1.0</div>
   <h2 id="consentTitle" tabindex="-1" autofocus>Before you press play</h2>
-  <p>Glassnote is a free, open-source player for personal use. It plays songs from YouTube, podcasts from their own hosts and free audiobooks from the Internet Archive, and shows lyrics from third-party services. It doesn't host any music, podcasts or lyrics, and it isn't affiliated with any of those services. It shows no ads of its own and doesn't block or skip anything. It can also save songs on your device for offline listening by downloading them from YouTube, which YouTube's terms don't allow (and the rights holders or the law where you live may not either), and make short story clips of a song to share: those choices are yours. A playlist you choose to edit together is kept, encrypted, on Glassnote's own relay (with public relays as a backup), and anyone with its link can see and change it. There are no accounts and no tracking of what you do. <span id="countSay">Each install is counted once, with nothing about you (untick Count me once to skip it).</span></p>
+  <p>Glassnote is a free, open-source desktop music player for personal use. It connects directly from your computer to YouTube, YouTube Music, Audius, public podcasts, and lyrics providers. It doesn't host any music, podcasts, or lyrics, shows no ads, requires no account, and collects no tracking or install-counter telemetry. Your library, playlists, EQ, and settings stay only on your device.</p>
   <p>By continuing you agree to the <button class="inline-link" data-legal="terms">Terms of Use</button> and the <button class="inline-link" data-legal="privacy">Privacy Policy</button>.</p>
   <p id="declined" hidden>You need to accept the terms to use Glassnote.</p>
-  <label class="count-me"><input type="checkbox" id="countMe" aria-describedby="countSay"><span><b>Count me once</b></span></label>
   <div class="acts lbl"><button id="decline" class="link">Decline</button><button id="agree" class="pill">Agree &amp; continue</button></div>
 </dialog>
 
 <dialog id="about" class="about" aria-label="About Glassnote: terms, privacy and licenses">
-  <div class="s-top lbl"><button id="closeAbout" class="link">← Back<kbd>esc</kbd></button><span tabindex="-1" autofocus>Glassnote v3.0.2 · Based on NetherFlow by Volodya.rua</span></div>
+  <div class="s-top lbl"><button id="closeAbout" class="link">← Back<kbd>esc</kbd></button><span tabindex="-1" autofocus>Glassnote v3.1.0</span></div>
   <nav class="legal-tabs lbl"><button data-legal="terms">Terms of Use</button><button data-legal="privacy">Privacy</button><button data-legal="licenses">Licenses</button><button id="creditsTab">Credits</button></nav>
   <iframe id="legalFrame" title="Terms, privacy and licenses"></iframe>
   <section id="creditsPane" class="credits" hidden aria-labelledby="creditsTitle">
     <h2 id="creditsTitle">Credits</h2>
-    <p class="lbl">Made by</p>
-    <p class="cr-name">Volodya.rua</p>
-    <p class="cr-note">The idea, the vision and every design. Most of the code written with Claude, Anthropic's AI.</p>
-    <p class="lbl">Active testers</p>
-    <ul class="cr-list"><li>unknown_brain_07</li><li>ready2.play</li><li>atharvvv.dev</li></ul>
-    <p class="cr-note">On Discord. Their testing found a lot of bugs, and a lot of crazy stuff, and made Glassnote better. Thank you.</p>
+    <p class="lbl">Project</p>
+    <p class="cr-name">Glassnote</p>
+    <p class="cr-note">Rust &amp; Tauri v2 desktop music player · github.com/bombzyy/glassnote</p>
+    <p class="lbl">Open-source license notice</p>
+    <p class="cr-note">Includes UI modules adapted under GPL-3.0-only from NetherFlow by Volodya.rua (github.com/volodya-rua/NetherFlow). See Licenses for full terms.</p>
   </section>
 </dialog>
 
@@ -5643,30 +5641,11 @@ function countOnce(last) { // → whether it's counted
 }
 // the box as it starts — a phone's once its app says whose signature it has (till then, unticked) — never changed after
 // a finger's been on it; and the words above it, which say how it starts
-const countSaid = $('countSay').textContent; // (Glassnote's own builds')
-// (counted already: the box hidden and no word about unticking it — Legal)
-const COUNTED_SAY = "This install has already been counted once, with nothing about you. It isn't counted again.";
-const countBox = fdroid => {
-  $('countSay').textContent = store.get(COUNTED) === '1' ? COUNTED_SAY : fdroid ? 'Count me once, off unless you tick it, adds 1 to a public count.' : countSaid;
-  if (!$('countMe').dataset.touched) $('countMe').checked = !fdroid && store.get(COUNTED) !== 'no';
-};
-$('countMe').closest('label').hidden = store.get(COUNTED) === '1'; // (counted: nothing to choose)
-if (store.get(COUNTED) === '1') $('countSay').textContent = COUNTED_SAY;
-$('countMe').onchange = () => { $('countMe').dataset.touched = 1; };
-$('countMe').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('countMe').click(); } }; // (a TV remote's middle button, which a box doesn't take)
-countBox(native);
-Upd?.info().then(i => countBox(!i.ours), () => {});
-function countAgreed() { if ($('countMe').checked) countOnce(); else if (store.get(COUNTED) !== '1') store.set(COUNTED, 'no'); } // (Agree: counted only if it's still ticked)
+const countBox = () => {};
+function countAgreed() {}
 // the try that didn't get through: once more, a little after this start (offline: at the next start that isn't)
 if (store.get(COUNTED) === 'retry') setTimeout(() => { if (navigator.onLine && store.get(TERMS) === TERMS_VERSION) countOnce(true); }, 15000);
-function countRow() { // Settings › Privacy (in Classic too: it's where Count me once is found again)
-  const counted = store.get(COUNTED) === '1';
-  return settingRow('Privacy', [counted ? 'Counted once' : 'Count me once'], counted ? 'Counted once' : '', counted ? () => {} : async () => {
-    if (!countGoes) toast('Not counted: Glassnote run from its source, or a test build, never counts');
-    else if (!await countOnce()) toast('Not counted: NetherFlow\'s relay couldn\'t be reached. It tries once more the next time Glassnote opens.', 6000);
-  }, counted ? 'This install added 1 to NetherFlow\'s public count (disabled in Glassnote), with nothing about you. It isn\'t counted again.'
-    : 'Not counted. Count me once adds 1 to NetherFlow\'s public count (disabled in Glassnote), once, with nothing about you.');
-}
+function countRow() { return null; }
 CLASSIC.add('Privacy');
 function renderTextPanel() {
   const rows = [
@@ -5683,7 +5662,6 @@ function renderTextPanel() {
     updRow(),
     ...(window.netherflowApp?.notify || upd.ours ? [settingRow('Update notifications', ['On', 'Off'], updNotify ? 'On' : 'Off', setUpdNotify,
       native ? 'A notification when a newer Glassnote is out, even with the app closed (Android looks once a day).' : 'A notification when a newer Glassnote is out, while Glassnote is open but not in front (it looks once a day).')] : []),
-    countRow(),
     settingRow('Interface size', UI_SIZES, uiSize, setUiSize, 'Everything larger or smaller: the buttons, the text, the panels.'),
     settingRow('Show', VIEWS, view, setView, 'Cover: the record spinning, with a ring that moves to the beat. Visualiser: the whole screen moving with the music. Tap the cover in the player (or press V) to go round them. A song with no timed lyrics shows its cover by itself: tap it for the words.'),
     ...(view === 'Visualiser' ? [settingRow('Visualiser', ['Auto', ...VIS], visPick, setVis, `How the visualiser looks. Auto: a new one with each song. Tap the visualiser for the next. ${VIS_NOTE}`)] : []),
@@ -7376,7 +7354,7 @@ const ai = { worker: null, init: null, broken: false, song: null, parts: new Map
 // never run; the record, too, of exactly what's handed out), kept on this device (the browser's cache storage), and
 // removed there (Settings › AI karaoke › Remove). (A computer's own copy beside the app — as when it's being made —
 // tried first.) Legal: approved (b9ebbf1), MIT both, the credits in licenses/ and legal.html.
-const AI_PACK = 'netherflow-ai-1', AI_RELEASE = 'https://github.com/volodya-rua/NetherFlow/releases/download/ai-karaoke-1/';
+const AI_PACK = 'glassnote-ai-1', AI_RELEASE = '';
 const AI_FILES = {
   'ort.wasm.min.js': [50196, 'faece07e84faa9001f5104bbe4e5c70861d06cb2376a0dea1fa0ad33a67adc81', 'text/javascript'],
   'ort-wasm-simd-threaded.mjs': [24381, 'e13f7f94fc51b4ca72b12faeb1ee95f4ace6dfbc8939bc718aabdc0a27c4299b', 'text/javascript'],
@@ -7882,7 +7860,7 @@ async function castWake(d) {
   const got = await castMake().wake(d);
   if (got !== 'opened') {
     cast.note = got === 'off' ? `Couldn't reach ${d.name}: it may be asleep, or on another Wi-Fi.`
-      : `Open Glassnote on ${d.name}, and it shows here. Not on it yet? On the Fire TV: Find › search "Downloader", install and open it, go to github.com/volodya-rua/NetherFlow/releases/latest and install Glassnote's APK (Settings › My Fire TV › Developer options › Install unknown apps › Downloader: on).`;
+      : `Open Glassnote on ${d.name}, and it shows here. Not on it yet? On the Fire TV: Find › search "Downloader", install and open it, go to github.com/bombzyy/glassnote/releases/latest and install Glassnote's APK (Settings › My Fire TV › Developer options › Install unknown apps › Downloader: on).`;
     return castRender();
   }
   for (let i = 0; i < 8; i++) { // (opened: a few seconds for it to start, then in the list)
@@ -11722,7 +11700,7 @@ async function importPlaylistNow(link, { quiet = false, sync = false } = {}) {
 // A song plays; an album or a playlist is imported. The camera's picture is read here, a few times a second, by jsQR
 // (jsqr.js, loaded the first time), and never kept or sent anywhere; the camera's off as the scanner closes. Or a picture
 // of a code (a screenshot) chosen instead. ----------
-const SCAN_HOSTS = { 'open.spotify.com': 'Spotify', 'spotify.link': 'Spotify', 'spotify.app.link': 'Spotify', 'music.apple.com': 'Apple Music', 'music.youtube.com': 'YouTube Music', 'volodya-rua.github.io': 'NetherFlow' };
+const SCAN_HOSTS = { 'open.spotify.com': 'Spotify', 'spotify.link': 'Spotify', 'spotify.app.link': 'Spotify', 'music.apple.com': 'Apple Music', 'music.youtube.com': 'YouTube Music', 'bombzyy.github.io': 'Glassnote' };
 // the code's link, if it's one of those three's (https; a spotify:track:… one as its open.spotify.com link), else ''
 const scanLink = text => {
   try {
@@ -11925,7 +11903,7 @@ function openSpotifyMove() { if (!spotBusy) $('smStatus').textContent = ''; $('s
 // the link was last opened, they're gone. The relay out of reach: the long link, as before — the songs in the link
 // itself, nothing kept anywhere. The page a link opens (docs/p on GitHub Pages, for whoever has no Glassnote) reads
 // either. Pasted in the search, or in Library › Import, the link makes the playlist here.
-const SHARE_URL = 'https://volodya-rua.github.io/NetherFlow/p/#', SHARE_LINK = /^https:\/\/volodya-rua\.github\.io\/NetherFlow\/p\/?#[\w.-]+$/i;
+const SHARE_URL = 'https://bombzyy.github.io/glassnote/p/#', SHARE_LINK = /^https:\/\/bombzyy\.github\.io\/glassnote\/p\/?#[\w.-]+$/i;
 const SHARE_STORE = '', SHORT_LINK = /#s\.([A-Za-z0-9]{12})\.([\w-]{22})$/;
 const QR_MAX = 2000; // (characters of link a code holds: about version 33, still easy for a phone camera to read off a screen)
 const pipe = (data, stream) => new Response(new Blob([data]).stream().pipeThrough(stream)).arrayBuffer();
@@ -12131,7 +12109,7 @@ async function tgOpen(bytes) {
 }
 const tgCode = () => Array.from(crypto.getRandomValues(new Uint8Array(9)), x => TG_ABC[x % TG_ABC.length]).join(''); // (~45 bits: years of a GPU's tries)
 const tgShow = c => c.match(/.{1,3}/g).join('-');
-const tgLink = c => SHARE_URL + 't.' + c, TG_LINK = /^https:\/\/volodya-rua\.github\.io\/NetherFlow\/p\/?#t\.([A-Z0-9]{9})$/i; // (the code after the #: never sent anywhere)
+const tgLink = c => SHARE_URL + 't.' + c, TG_LINK = /^https:\/\/bombzyy\.github\.io\/glassnote\/p\/?#t\.([A-Z0-9]{9})$/i; // (the code after the #: never sent anywhere)
 // connected through the first relay of the three (in an order the topic picks, so both ends try the same, and which one
 // it is says nothing more about the code) that answers
 // (from: how many of them to pass over first — a guest that found no host on one moves on; see tgJoin)
@@ -12319,7 +12297,7 @@ function fitCode(panel) {
 // song remembers when it was added and when taken out (a name, when it was given), so two people editing at once both
 // count: for the same song, the later of the two. Songs in the order they were added. No server of NetherFlow's, no
 // account. ----------
-const COLLAB_LINK = /^https:\/\/volodya-rua\.github\.io\/NetherFlow\/p\/?#e\.([A-Z0-9]{16})$/i, COLLAB_MAX = 2500;
+const COLLAB_LINK = /^https:\/\/bombzyy\.github\.io\/glassnote\/p\/?#e\.([A-Z0-9]{16})$/i, COLLAB_MAX = 2500;
 const collab = new Map(), collabWaiting = new Map(); // code → its connection; code → a join waiting for the playlist
 const collabCode = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), x => TG_ABC[x % TG_ABC.length]).join('');
 const collabLink = code => SHARE_URL + 'e.' + code;
@@ -14184,7 +14162,7 @@ function qTurn(from, to) {
     for (const e of [r, ...r.querySelectorAll('[title],[aria-label],[placeholder],[alt]')]) if (!off(e.parentNode) || e === r) for (const a of A) { const x = e.getAttribute(a); if (x && has(x) && !e.closest('#about, .consent')) e.setAttribute(a, sw(x)); }
   };
   fix(document.body); if (has(document.title)) document.title = sw(document.title);
-  const a = $('about').querySelector('.s-top span'); if (a) a.textContent = to === 'NetherFlow' ? 'Glassnote v3.0.2 · Based on NetherFlow by Volodya.rua' : `${to} (NetherFlow) · by Volodya.rua`;
+  const a = $('about').querySelector('.s-top span'); if (a) a.textContent = 'Glassnote v3.1.0';
   return { fix, sw, A, has };
 }
 async function qLook(w) {

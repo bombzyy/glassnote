@@ -1,8 +1,11 @@
-// Glassnote v3.0.1 Tauri v2 native bridge.
-// Implements the desktop window & Dynamic Island contract expected by the UI
-// while keeping all audio/search/lyrics/explore traffic on the local pure-Rust server.
-// Designed for zero IPC spam: Island stays lazy & quiet while the main window is focused.
+// Glassnote v3.1.0 Tauri v2 native bridge.
+// Handles native window controls, lazy Dynamic Island IPC, and verified in-app
+// setup.exe updates exclusively from github.com/bombzyy/glassnote.
 (function () {
+  const APP_VERSION = "3.1.0";
+  const RELEASE_API = "https://api.github.com/repos/bombzyy/glassnote/releases/latest";
+  const ALLOWED_ASSET_PREFIX = "https://github.com/bombzyy/glassnote/releases/download/";
+
   const hasTauri = () => Boolean(window.__TAURI__?.core?.invoke);
   const invoke = (cmd, args = {}) => window.__TAURI__.core.invoke(cmd, args);
   const emit = (ev, payload) => {
@@ -16,6 +19,15 @@
   const getWin = () => window.__TAURI__?.window?.getCurrentWindow?.() || null;
   const isIslandPage = location.pathname.endsWith("/island.html");
 
+  const isNewer = (a, b) => {
+    const x = String(a).split(".").map(Number);
+    const y = String(b).split(".").map(Number);
+    for (let i = 0; i < 4; i++) {
+      if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+    }
+    return false;
+  };
+
   let curZoom = 1;
   let mainFocused = !document.hidden;
   let mainPlace = document.hidden ? 0 : 2;
@@ -27,11 +39,13 @@
   let latestIslandState = null;
   let pendingHideTimer = 0;
   let resizeTimer = 0;
+  let pendingUpdate = null;
 
   const maxListeners = [];
   const shownListeners = [];
   const islandCmdListeners = [];
   const islandMoveListeners = [];
+  const updateProgressListeners = [];
 
   function setMainPlace(next) {
     if (next === mainPlace) return;
@@ -82,15 +96,19 @@
         emit("glassnote-island-state", latestIslandState);
       }
     });
+    listen("glassnote-update-progress", (frac) => {
+      const f = Math.max(0, Math.min(1, Number(frac) || 0));
+      updateProgressListeners.forEach((cb) => cb(f));
+    });
   }
 
-  // Expose desktop bridge (name kept internally for compatibility with adapted UI hooks)
+  // Expose desktop bridge (internal property name kept for adapted UI hooks)
   window.netherflowApp = {
-    lite: true,       // Excludes 30MB Redline 3D racing pack to keep binary lean
+    lite: true,       // Excludes 30MB Redline 3D racing pack to keep installer lean
     portMoved: false,
-    release: false,   // Disables external install-count telemetry
+    release: false,   // No telemetry or install-counter pings (GitHub tracks downloads)
     country: (navigator.language || "en-IN").split("-")[1]?.toUpperCase() || "IN",
-    version: "3.0.2",
+    version: APP_VERSION,
     win: (action) => {
       if (!hasTauri()) return;
       const appWin = getWin();
@@ -132,7 +150,7 @@
       const trackKey = `${state.title || ""}|${state.artist || ""}`;
       const playing = Boolean(state.playing);
       const changed = trackKey !== lastTrackKey || playing !== lastPlaying;
-      if (!changed && now - lastStateEmit < 100) return; // max 10 Hz when Island is visible
+      if (!changed && now - lastStateEmit < 100) return;
 
       lastTrackKey = trackKey;
       lastPlaying = playing;
@@ -150,18 +168,52 @@
     onIslandMoving: (cb) => islandMoveListeners.push(cb),
     updateCheck: async () => {
       try {
-        const r = await fetch("https://api.github.com/repos/bombzyy/glassnote/releases/latest");
-        if (!r.ok) return { version: "3.0.2", can: false, error: "Could not check releases" };
+        const r = await fetch(RELEASE_API, { cache: "no-store" });
+        if (!r.ok) return { version: APP_VERSION, can: false, error: "Could not check Glassnote releases" };
         const j = await r.json();
         const tag = String(j.tag_name || "").replace(/^v/, "");
-        return { version: "3.0.2", can: false, next: tag && tag !== "3.0.2" ? tag : "" };
+        const assets = Array.isArray(j.assets) ? j.assets : [];
+        const setup = assets.find(
+          (a) =>
+            typeof a?.browser_download_url === "string" &&
+            a.browser_download_url.startsWith(ALLOWED_ASSET_PREFIX) &&
+            String(a.name || "").toLowerCase().endsWith("-setup.exe")
+        );
+        const hasNext = Boolean(tag && isNewer(tag, APP_VERSION));
+        if (hasNext && setup) {
+          pendingUpdate = {
+            version: tag,
+            url: setup.browser_download_url,
+            name: setup.name,
+            size: Number(setup.size) || 0,
+          };
+          return {
+            version: APP_VERSION,
+            can: hasTauri(),
+            portable: !hasTauri(),
+            next: tag,
+          };
+        }
+        pendingUpdate = null;
+        return { version: APP_VERSION, can: hasTauri(), next: "" };
       } catch {
-        return { version: "3.0.2", can: false, error: "Offline" };
+        return { version: APP_VERSION, can: false, error: "Offline" };
       }
     },
-    updateGet: async () => ({}),
-    onUpdateProgress: () => {},
-    updateInstall: () => {},
+    updateGet: async () => {
+      if (!hasTauri()) throw new Error("In-app updates run in the desktop app");
+      if (!pendingUpdate) throw new Error("No Glassnote setup update ready");
+      await invoke("download_glassnote_update", {
+        downloadUrl: pendingUpdate.url,
+        fileName: pendingUpdate.name,
+      });
+      return { ok: true };
+    },
+    onUpdateProgress: (cb) => updateProgressListeners.push(cb),
+    updateInstall: () => {
+      if (!hasTauri()) return;
+      invoke("launch_glassnote_update").catch(() => {});
+    },
     notify: (n) => {
       try {
         if ("Notification" in window && Notification.permission === "granted" && n?.title) {
