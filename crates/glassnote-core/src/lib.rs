@@ -3,6 +3,7 @@ pub mod itunes;
 pub mod library;
 pub mod lyrics;
 pub mod models;
+pub mod netherflow_api;
 pub mod proxy;
 pub mod youtube;
 
@@ -11,6 +12,7 @@ pub use itunes::ItunesClient;
 pub use library::LibraryStore;
 pub use lyrics::{LyricsClient, LRCLIB_BASE};
 pub use models::*;
+pub use netherflow_api::{FsAudioInfo, FsVideoInfo, NetherflowCompat, HEAD_BYTES};
 pub use proxy::{sanitize_range_header, validate_upstream_url};
 pub use youtube::YouTubeClient;
 
@@ -27,12 +29,13 @@ pub struct GlassnoteEngine {
     pub youtube: YouTubeClient,
     pub lyrics: LyricsClient,
     pub library: LibraryStore,
+    pub compat: NetherflowCompat,
 }
 
 impl GlassnoteEngine {
     pub async fn new(library_path: Option<PathBuf>) -> Result<Self, GlassnoteError> {
         let http = Client::builder()
-            .user_agent("Glassnote/2.0.0 (https://github.com/bombzyy/glassnote)")
+            .user_agent("Glassnote/3.0.0 (https://github.com/bombzyy/glassnote)")
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(25))
             .redirect(reqwest::redirect::Policy::limited(6))
@@ -40,12 +43,14 @@ impl GlassnoteEngine {
 
         let path = library_path.unwrap_or_else(LibraryStore::default_path);
         let library = LibraryStore::load(path).await;
+        let heads_dir = NetherflowCompat::default_heads_dir();
 
         Ok(Self {
             audius: AudiusClient::new(http.clone()),
             itunes: ItunesClient::new(http.clone()),
             youtube: YouTubeClient::new(http.clone()),
             lyrics: LyricsClient::new(http.clone()),
+            compat: NetherflowCompat::new(http.clone(), heads_dir),
             http,
             library,
         })

@@ -1,28 +1,26 @@
-# Glassnote v2.0 (Rust Edition)
+# Glassnote v3.0 (Rust Edition)
 
-A free, **GPL-3.0** Rust music player built for exact **NetherFlow** visual/optical parity plus native Rust innovations — powered by **Rust** (`glassnote-core` + `glassnote-server` + **Tauri v2**), streaming directly from **YouTube** (zero-setup pure-Rust **Innertube** `VISIONOS` / `ANDROID_VR`, with `yt-dlp` and Piped fallbacks), **Audius (320 kbps)**, and **Apple iTunes Search API**, with **AMLL TTML DB + NetEase YRC + LRCLIB (Lyricsfile YAML / LRC)** word-synced lyrics.
+A free, **GPL-3.0-only** Rust desktop music player built by adapting the **exact NetherFlow frontend** (UI, CSS, 36 GLSL shaders, 27 lyric animations, Extreme cuts, 60 moods, 32 bundled offline fonts, 1,597 Fluent Emojis, 7 skins, 12 timelines, 8 Beat Rings, 11 Edge Glows, EQ, Sing, Drive, Story, Explore, Charts, Podcasts, Radio, Playlists, and Dynamic Island) onto a **100% pure-Rust backend** (`glassnote-core` + `glassnote-server` + **Tauri v2**).
 
-> **Attribution:** Based on NetherFlow by Volodya.rua — https://github.com/volodya-rua/NetherFlow (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)). Glassnote uses its own name and icon.
+> **Attribution:** Based on NetherFlow by Volodya.rua — https://github.com/volodya-rua/NetherFlow (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)). Glassnote uses its own name and icon, has no Electron/Node.js runtime, and disables NetherFlow's private relay and install counter.
 
-## What's New in v2.0
+## Architecture (`v3.0.0`)
 
-- **Zero-`yt-dlp` Pure-Rust YouTube Playback (`youtube.rs`)**: Direct Innertube `visitor_id` + `VISIONOS` (`101`) + `ANDROID_VR` (`28`) stream resolver (Opus `251` / AAC `140`), returning `loudness_db`, auto-level normalization, background next-3-track `/api/prefetch`, and automatic 403 cache invalidation.
-- **AMLL TTML DB + NetEase YRC Word-by-Word Lyrics (`lyrics.rs`)**: Hand-made open AMLL TTML DB first (word-density validated, 1 MB cap), then NetEase YRC exact per-word timing, then LRCLIB Lyricsfile YAML / LRC / plain.
-- **Exact Vertical Home Stage & Liquid Glass Optics (`styles.css`)**: Vertical flex column (`#folders` optional horizontal `112px` strip, left-aligned monumental `.deck` with cursor 3D tilt parallax, italic-serif underline `.cta` with sliding arrow, `#recent` horizontal `112px` album tiles row), multi-layer `--g-edge` bevels, prismatic `--g-fringe`, rotating conic directional rim light (`--la`), luminous **pearl Play core** (switching to grooved vinyl with cover art), zero film grain in Glass mode, and spring-easing anchored popovers.
-- **Full-Viewport `#viz` Beat Ring & Edge Glows (`viz.js`)**: All **8 Beat Ring styles** (`Wave`, `Silk`, `Aura`, `Petals`, `Liquid`, `Nova`, `Vortex`, `Flame`), all **11 Edge Glow styles** (`Wave`, `Bars`, `Neon`, `Glow`, `Frame`, `Dots`, `Aurora`, `Spikes`, `Ripple`, `Rim`, `Trace`), plus optional **Stereo Oscilloscope** ribbon.
-- **Upgraded 36 GLSL Shaders + Quality Scaler (`shaders.js`)**: Distinct procedural geometry per shader including 3D raymarched Gyroid, Apollonian gasket, Newton fractal, Voronoi Crystal, Deep Field warp stars, Glass Caustics with beat ripples, and `Low / Medium / High / Ultra` resolution scaling.
-- **27 Lyric Animations + Particle FX + Extreme Cut Mode (`lyrics.js`)**: Particle bursts for `Shatter`, `Fireworks`, and `Swarm`, refined 3D transforms (`Cylinder`, `Globe`, `Helix`, `DNA`, `Tornado`, `Knot`, `Möbius`, `Orbit`, `Atom`, `Tunnel`, `Cube`), and **Extreme Lyrics Cuts** (`Slam`, `Echo`, `Marker`, `VHS`, `Typewriter`, `Decode`, `Chrome`, `Neon`, `Split-flap`, `Strobe`, `Highlighter`, `Ripple` + kick flash).
-- **Refined 12 Timelines (`timeline.js`)**: Glass-tube `Liquid` meniscus + moving bubbles, `Chapters` section bars, glowing `Fuse` spark, crisp 2x DPR playhead.
-- **DJ Crossfade, Loudness Normalization, Quality Badge & Playlists (`app.js` / `audio-dsp.js`)**: Dual `<audio>` deck A/B crossfade (`0–12s`), live codec/bitrate/dB readout, URL paste link import (`/api/resolve-link`), persisted recent searches, time-of-day Explore mixes, playlist drag-and-drop reorder / search-inside / rename / track removal, and **`Ctrl+K` Command Palette**.
-- **Separate Native Always-On-Top Dynamic Island (`island.html` + `src-tauri/`)**: Independent frameless transparent Island window synced over Tauri events (`Ctrl+Alt+I`), keeping the main window intact behind it.
+- **Pure-Rust Backend (`crates/glassnote-core` + `crates/glassnote-server`)**:
+  - Implements **all 19 exact upstream API endpoints** in Rust (zero Node.js, zero `yt-dlp` required):
+    - `/api/yt`, `/api/ytm` (YouTube + YouTube Music Songs filter & typo correction)
+    - `/api/audius` (Audius 320 kbps)
+    - `/api/suggest`, `/api/radio`, `/api/song`
+    - `/api/explore`, `/api/charts`, `/api/mood`, `/api/album`
+    - `/api/playlist` (YouTube / YTM / Spotify / Apple Music playlist & album importer)
+    - `/api/toppods`, `/api/feed`, `/api/media` (Apple podcasts + SSRF-safe RSS/audio proxy)
+    - `/api/words` (**AMLL TTML DB → NetEase YRC → Kugou KRC** zlib-decompressed word-by-word lyrics)
+    - `/api/videolyrics` (YouTube Music `ANDROID_MUSIC` synced video lyrics)
+    - `/api/fs/audio`, `/api/fs/media` (Range-supporting Innertube proxy with **on-disk 256 KB instant-start head cache** & automatic retry/forget on 403/5xx), `/api/fs/ahead`, `DELETE /api/fs/kept`, `/api/fs/cast`
+  - **Single-File Embedded Assets (`build.rs` + `embedded_ui.rs`)**: All 204 offline OFL/Apache fonts, all 1,597 Fluent Emojis, all third-party licenses, `index.html`, `island.html`, `legal.html`, `glassnote-bridge.js`, and Glassnote's logo are embedded directly into the Rust binary with `COOP: same-origin` / `COEP: credentialless` headers.
+- **Native Tauri v2 Desktop Shell (`src-tauri/`)**:
+  - Frameless translucent Windows **Mica / Acrylic** vibrancy loading `main` and the separate always-on-top **`island`** window from the same-origin embedded loopback Rust server.
+  - Note: Redline 3D race pack (`race/`, 30 MB) is omitted (`lite: true`) to keep the desktop installer compact and fast.
 
-## Running Locally
-
-```bash
-# Native Tauri v2 PC Desktop App
-cargo install tauri-cli --version "^2"
-cargo tauri dev
-
-# Standalone Rust Server (no WebKit libs needed)
-cargo run -p glassnote-server
-```
+## Downloads
+See [GitHub Releases](https://github.com/bombzyy/glassnote/releases/latest) for `Glassnote_3.0.0_x64-setup.exe`, `glassnote-desktop.exe`, and `glassnote-server.exe`.

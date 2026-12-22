@@ -6,7 +6,7 @@ members = [
 ]
 
 [workspace.package]
-version = "2.0.0"
+version = "3.0.0"
 edition = "2021"
 license = "GPL-3.0-only"
 
@@ -27,3 +27,5 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 axum = "0.8"
 tower-http = { version = "0.6", features = ["fs", "cors"] }
+flate2 = "1"
+base64 = "0.22"

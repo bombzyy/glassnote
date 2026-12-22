@@ -1,185 +1,63 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use glassnote_core::{
-    Diagnostics, GlassnoteEngine, LibraryState, LyricsPayload, SearchResponse, SourceFilter, Track,
-    TrendingResponse, UserPreferences,
-};
-use glassnote_server::build_api_router;
+use glassnote_core::GlassnoteEngine;
+use glassnote_server::build_embedded_router;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use tauri::{Manager, State, WebviewWindow};
+use tauri::{Emitter, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-struct DesktopState {
-    engine: Arc<GlassnoteEngine>,
-    proxy_base_url: String,
-}
-
 #[tauri::command]
-fn get_proxy_base_url(state: State<'_, DesktopState>) -> String {
-    state.proxy_base_url.clone()
-}
-
-#[tauri::command]
-async fn get_diagnostics(state: State<'_, DesktopState>) -> Result<Diagnostics, String> {
-    Ok(state.engine.diagnostics().await)
-}
-
-#[tauri::command]
-async fn search_tracks(
-    state: State<'_, DesktopState>,
-    query: String,
-    source: Option<String>,
-    limit: Option<usize>,
-) -> Result<SearchResponse, String> {
-    let filter = SourceFilter::parse(source.as_deref());
-    Ok(state
-        .engine
-        .search(&query, filter, limit.unwrap_or(20).clamp(1, 40))
-        .await)
-}
-
-#[tauri::command]
-async fn get_trending(
-    state: State<'_, DesktopState>,
-    source: Option<String>,
-    genre: Option<String>,
-    limit: Option<usize>,
-) -> Result<TrendingResponse, String> {
-    let filter = SourceFilter::parse(source.as_deref());
-    Ok(state
-        .engine
-        .trending(filter, genre.as_deref(), limit.unwrap_or(20).clamp(1, 40))
-        .await)
-}
-
-#[tauri::command]
-async fn get_lyrics(
-    state: State<'_, DesktopState>,
-    title: String,
-    artist: String,
-    album: Option<String>,
-    duration: Option<u64>,
-) -> Result<LyricsPayload, String> {
-    state
-        .engine
-        .lyrics
-        .fetch_lyrics(&title, &artist, album.as_deref(), duration)
-        .await
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-async fn get_library(state: State<'_, DesktopState>) -> Result<LibraryState, String> {
-    Ok(state.engine.library.snapshot().await)
-}
-
-#[tauri::command]
-async fn toggle_like(
-    state: State<'_, DesktopState>,
-    track: Track,
-) -> Result<serde_json::Value, String> {
-    let (liked, library) = state
-        .engine
-        .library
-        .toggle_like(track)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(serde_json::json!({ "liked": liked, "library": library }))
-}
-
-#[tauri::command]
-async fn record_history(
-    state: State<'_, DesktopState>,
-    track: Track,
-) -> Result<LibraryState, String> {
-    state
-        .engine
-        .library
-        .record_history(track)
-        .await
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-async fn set_lyrics_offset(
-    state: State<'_, DesktopState>,
-    track_uid: String,
-    offset_ms: i64,
-) -> Result<LibraryState, String> {
-    state
-        .engine
-        .library
-        .set_lyrics_offset(track_uid, offset_ms)
-        .await
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-async fn update_preferences(
-    state: State<'_, DesktopState>,
-    prefs: UserPreferences,
-) -> Result<LibraryState, String> {
-    let updated = state
-        .engine
-        .library
-        .update_preferences(prefs)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(updated)
-}
-
-#[tauri::command]
-fn set_vibrancy_mode(window: WebviewWindow, mode: String) -> Result<(), String> {
-    apply_platform_vibrancy(&window, &mode);
+fn sync_island_state(app: tauri::AppHandle, visible: bool) -> Result<(), String> {
+    if let Some(island) = app.get_webview_window("island") {
+        if visible {
+            let _ = island.set_always_on_top(true);
+            let _ = island.show();
+        } else {
+            let _ = island.hide();
+        }
+        let _ = island.emit("glassnote-island-visible", visible);
+    }
     Ok(())
 }
 
 #[tauri::command]
-async fn resolve_playable_track(
-    state: State<'_, DesktopState>,
-    track: Track,
-) -> Result<Track, String> {
-    state
-        .engine
-        .resolve_playable_track(&track)
-        .await
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-async fn record_listening_seconds(
-    state: State<'_, DesktopState>,
-    seconds: u64,
-) -> Result<LibraryState, String> {
-    state
-        .engine
-        .library
-        .record_listening_seconds(seconds)
-        .await
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn toggle_island_mode(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+fn resize_island(app: tauri::AppHandle, width: f64, height: f64) -> Result<(), String> {
     if let Some(island) = app.get_webview_window("island") {
-        if enabled {
-            let _ = island.set_always_on_top(true);
-            let _ = island.show();
-            let _ = island.set_focus();
-        } else {
-            let _ = island.hide();
-        }
-        return Ok(());
+        let w = width.clamp(160.0, 480.0);
+        let h = height.clamp(44.0, 280.0);
+        let _ = island.set_size(LogicalSize::new(w, h));
     }
-    if let Some(window) = app.get_webview_window("main") {
-        use tauri::LogicalSize;
-        let _ = window.set_always_on_top(enabled);
-        if enabled {
-            let _ = window.set_size(LogicalSize::new(420.0, 92.0));
-        } else {
-            let _ = window.set_size(LogicalSize::new(1240.0, 800.0));
+    Ok(())
+}
+
+#[tauri::command]
+fn island_place(app: tauri::AppHandle, what: String) -> Result<(), String> {
+    if let Some(island) = app.get_webview_window("island") {
+        match what.as_str() {
+            "move" => {
+                let _ = island.emit("glassnote-island-moving", true);
+                let _ = island.show();
+            }
+            "done" => {
+                let _ = island.emit("glassnote-island-moving", false);
+            }
+            "reset" => {
+                let _ = island.center();
+                let _ = island.emit("glassnote-island-moving", false);
+            }
+            _ => {}
         }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn focus_main_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.unminimize();
+        let _ = main.show();
+        let _ = main.set_focus();
     }
     Ok(())
 }
@@ -219,7 +97,6 @@ fn apply_platform_vibrancy(window: &WebviewWindow, mode: &str) {
             let _ = apply_acrylic(window, Some((8, 10, 14, 150)));
         }
         _ => {
-            // Mica on Windows 11 with automatic fallback to Acrylic on Windows 10.
             if apply_mica(window, Some(true)).is_err() {
                 let _ = apply_acrylic(window, Some((8, 10, 14, 165)));
             }
@@ -228,16 +105,14 @@ fn apply_platform_vibrancy(window: &WebviewWindow, mode: &str) {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn apply_platform_vibrancy(_window: &WebviewWindow, _mode: &str) {
-    // On Linux, desktop compositor transparency handles window blur seamlessly.
-}
+fn apply_platform_vibrancy(_window: &WebviewWindow, _mode: &str) {}
 
-fn spawn_loopback_proxy(engine: Arc<GlassnoteEngine>) -> String {
+fn spawn_loopback_server(engine: Arc<GlassnoteEngine>) -> String {
     let rt = tokio::runtime::Handle::current();
     let (tx, rx) = std::sync::mpsc::channel::<String>();
 
     rt.spawn(async move {
-        let app = build_api_router(engine);
+        let app = build_embedded_router(engine);
         let addr = SocketAddr::from(([127, 0, 0, 1], 0));
         match tokio::net::TcpListener::bind(addr).await {
             Ok(listener) => {
@@ -247,7 +122,7 @@ fn spawn_loopback_proxy(engine: Arc<GlassnoteEngine>) -> String {
                 let _ = axum::serve(listener, app).await;
             }
             Err(err) => {
-                tracing::error!("Failed to bind loopback proxy: {}", err);
+                tracing::error!("Failed to bind loopback server: {}", err);
                 let _ = tx.send("http://127.0.0.1:4789".to_string());
             }
         }
@@ -276,35 +151,48 @@ fn main() {
         .vibrancy_mode;
 
     let _guard = rt.enter();
-    let proxy_base_url = spawn_loopback_proxy(engine.clone());
-    tracing::info!("Embedded Range audio proxy bound at {}", proxy_base_url);
+    let server_base = spawn_loopback_server(engine);
+    tracing::info!("Embedded Glassnote v3.0 server bound at {}", server_base);
+
+    let main_url: url::Url = format!("{}/", server_base).parse().expect("valid main URL");
+    let island_url: url::Url = format!("{}/island.html", server_base)
+        .parse()
+        .expect("valid island URL");
 
     tauri::Builder::default()
-        .manage(DesktopState {
-            engine,
-            proxy_base_url,
-        })
         .setup(move |app| {
-            if let Some(window) = app.get_webview_window("main") {
-                apply_platform_vibrancy(&window, &initial_vibrancy);
-            }
+            let main_win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(main_url))
+                .title("Glassnote")
+                .inner_size(1280.0, 820.0)
+                .min_inner_size(880.0, 600.0)
+                .decorations(false)
+                .transparent(true)
+                .shadow(true)
+                .center()
+                .resizable(true)
+                .build()?;
+            apply_platform_vibrancy(&main_win, &initial_vibrancy);
+
+            let _island_win =
+                WebviewWindowBuilder::new(app, "island", WebviewUrl::External(island_url))
+                    .title("Glassnote Island")
+                    .inner_size(240.0, 72.0)
+                    .decorations(false)
+                    .transparent(true)
+                    .shadow(false)
+                    .always_on_top(true)
+                    .skip_taskbar(true)
+                    .resizable(false)
+                    .visible(false)
+                    .build();
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            get_proxy_base_url,
-            get_diagnostics,
-            search_tracks,
-            get_trending,
-            get_lyrics,
-            get_library,
-            toggle_like,
-            record_history,
-            set_lyrics_offset,
-            update_preferences,
-            set_vibrancy_mode,
-            resolve_playable_track,
-            record_listening_seconds,
-            toggle_island_mode,
+            sync_island_state,
+            resize_island,
+            island_place,
+            focus_main_window,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Glassnote desktop app");
